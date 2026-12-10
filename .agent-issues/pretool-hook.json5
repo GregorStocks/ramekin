@@ -3,7 +3,6 @@
   // Repo-specific settings for the shared agent-issues PreToolUse hook. This
   // hook is a convention guardrail for good-faith agents, not a security
   // sandbox.
-  branch_switch_signoff_env: "RAMEKIN_BRANCH_SWITCH_SIGNOFF",
   generated_paths: [
     "data/pipeline-snapshots",
     "data/pipeline-runs",
