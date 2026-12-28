@@ -248,6 +248,11 @@ def _fresh_marker(tmp_path: Path) -> None:
     marker = tmp_path / "ramekin-ui" / "node_modules" / ".package-lock.json"
     marker.parent.mkdir()
     marker.touch()
+    # macOS /bin/bash compares whole seconds for -nt. Make "fresh" explicit
+    # even when the sandbox and marker were created in the same second.
+    older = marker.stat().st_mtime - 2
+    for manifest in ("package.json", "package-lock.json"):
+        os.utime(marker.parent.parent / manifest, (older, older))
 
 
 def test_ui_dep_install_uses_a_pinned_npm(tmp_path):

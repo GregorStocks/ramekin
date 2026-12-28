@@ -42,6 +42,7 @@ targets:
     info:
       path: Ramekin/Info.plist
       properties:
+        NSCameraUsageDescription: Photograph cookbook pages and recipe cards to import recipes.
         UILaunchScreen:
           UIColorName: AccentColor
     settings:

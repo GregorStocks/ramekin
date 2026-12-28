@@ -24,11 +24,10 @@ struct MealPlanView: View {
     /// only refreshes it.
     @ObservedObject private var store = MealPlanStore.shared
     @Binding var path: [NavigationDestination]
-    /// The week shown, kept in scene storage so relaunching after the app
-    /// is terminated in the background comes back to it.
-    @SceneStorage("mealPlanWeekStart") private var storedWeekStart = MealPlanDateSupport
-        .mondayStart(from: Date())
-        .timeIntervalSinceReferenceDate
+    var isActive = true
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var lastActiveDay = Calendar.current.startOfDay(for: Date())
+    @State private var weekStart = MealPlanDateSupport.mondayStart(from: Date())
     /// Failures of add/edit, shown as an alert.
     @State private var actionError: String?
 
@@ -42,22 +41,19 @@ struct MealPlanView: View {
     /// the picker sheet can leave the week scrolled back to Monday, so the
     /// edited day is brought back into view explicitly.
     @State private var scrollTarget: Date?
-    /// Whether the first appearance has scrolled to today yet; later visits
-    /// to the tab keep wherever the user left the week.
+    /// Initial layout scroll; subsequent tab selections return to today too.
     @State private var didScrollToToday = false
 
     private let logger = DebugLogger.shared
-
-    private var weekStart: Date {
-        get { Date(timeIntervalSinceReferenceDate: storedWeekStart) }
-        nonmutating set { storedWeekStart = newValue.timeIntervalSinceReferenceDate }
-    }
 
     var body: some View {
         NavigationStack(path: $path) {
             weekCalendar
             .navigationTitle("Meal Plan")
             .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Today", action: goToToday)
+                }
                 ToolbarItemGroup(placement: .bottomBar) {
                     Button {
                         weekStart = Calendar.current.date(byAdding: .day, value: -7, to: weekStart)!
@@ -65,13 +61,6 @@ struct MealPlanView: View {
                         Image(systemName: "chevron.left")
                     }
                     .accessibilityLabel("Previous Week")
-
-                    Spacer()
-
-                    Button("Today") {
-                        weekStart = MealPlanDateSupport.mondayStart(from: Date())
-                        scrollTarget = Calendar.current.startOfDay(for: Date())
-                    }
 
                     Spacer()
 
@@ -90,6 +79,13 @@ struct MealPlanView: View {
             }
             .task {
                 await store.syncWithServer()
+            }
+            .onChange(of: isActive) { active in
+                if active { goToToday() }
+            }
+            .onChange(of: scenePhase) { phase in
+                guard phase == .active, isActive, !Calendar.current.isDateInToday(lastActiveDay) else { return }
+                goToToday()
             }
             .onReceive(NotificationCenter.default.publisher(for: .recipeDeleted)) { _ in
                 // The server tombstones a deleted recipe's plans.
@@ -158,6 +154,13 @@ struct MealPlanView: View {
                 }
             }
         }
+    }
+
+    private func goToToday() {
+        let today = Calendar.current.startOfDay(for: Date())
+        lastActiveDay = today
+        weekStart = MealPlanDateSupport.mondayStart(from: today)
+        scrollTarget = today
     }
 
     // MARK: - Week Calendar

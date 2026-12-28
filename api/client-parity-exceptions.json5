@@ -24,7 +24,6 @@
   export_recipe: { platforms: "ios-only", reason: "iOS uses the generated client for single-recipe export; web still triggers downloads via a plain <a> / fetch." },
   get_step_output: { platforms: "web-only", reason: "Scrape-step debug viewer; web-only." },
   get_ingredient_names_status: { platforms: "web-only", reason: "Maintenance view of background ingredient-name resolution and weight estimation, shown in web Settings (owner: web-only, like the re-parse button)." },
-  import_from_photos: { platforms: "neither", reason: "Endpoint exists server-side but no client surfaces it yet." },
   import_recipe: { platforms: "web-only", reason: "URL/text import flow not yet ported to iOS." },
   list_meal_plans: { platforms: "web-only", reason: "Web reads meal plans a week at a time; iOS keeps them in its offline cache via sync_meal_plans." },
   lookup_import_jobs: { platforms: "neither", reason: "Used by the CLI seed to resume interrupted imports without duplicating recipes; no app UI needs it." },

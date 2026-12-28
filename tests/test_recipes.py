@@ -821,12 +821,14 @@ def test_list_recipes_pagination_ordering(authed_api_client):
         )
         recipe_ids.append(result.id)
 
-    # List all recipes
-    response = recipes_api.list_recipes(limit=10)
+    first = recipes_api.list_recipes(limit=3)
+    second = recipes_api.list_recipes(limit=3, offset=3)
+    recipes = first.recipes + second.recipes
 
-    # Most recently created should be first (updated_at DESC)
-    assert response.recipes[0].id == recipe_ids[4]
-    assert response.recipes[4].id == recipe_ids[0]
+    # Creations can share a millisecond. The server breaks ties by ascending ID.
+    assert sorted(recipe.id for recipe in recipes) == sorted(recipe_ids)
+    keys = [(-recipe.updated_at.timestamp(), recipe.id) for recipe in recipes]
+    assert keys == sorted(keys)
 
 
 # Search query tests

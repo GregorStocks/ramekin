@@ -48,9 +48,14 @@
 /* ---------- Add form ---------- */
 
 .shopping-add-form {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg-0);
+  padding-block: 0.65rem;
   display: flex;
   gap: 0.5rem;
-  margin-bottom: 1.75rem;
+  margin-bottom: 1.1rem;
 }
 
 .shopping-add-input,
@@ -128,6 +133,7 @@
 /* ---------- Rows ---------- */
 
 .shopping-item {
+  scroll-margin-top: 5rem;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;

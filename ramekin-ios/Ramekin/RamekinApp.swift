@@ -201,7 +201,7 @@ struct ContentView: View {
                         }
                         .tag(Tab.recipes)
 
-                    MealPlanView(path: pathBinding(.mealPlan))
+                    MealPlanView(path: pathBinding(.mealPlan), isActive: selectedTab == .mealPlan)
                         .tabItem {
                             Label("Meal Plan", systemImage: "calendar")
                         }

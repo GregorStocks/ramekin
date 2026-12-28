@@ -94,6 +94,24 @@ final class RecipeFlowTests: XCTestCase {
         add(screenshot)
     }
 
+    func testMealPlanReturnsToTodayWhenReopeningTab() throws {
+        try launchSignedIn()
+        app.tabBars.buttons["Meal Plan"].tap()
+        let nextWeek = app.buttons["Next Week"]
+        XCTAssertTrue(nextWeek.waitForExistence(timeout: slowSimulatorTimeout))
+        let formatter = DateFormatter()
+        formatter.dateFormat = "EEEE, MMM d"
+        let today = app.staticTexts[formatter.string(from: Date())]
+        XCTAssertTrue(today.waitForExistence(timeout: slowSimulatorTimeout))
+        nextWeek.tap()
+        XCTAssertTrue(waitUntilNotHittable(today), "Next Week should leave today")
+        app.tabBars.buttons["Recipes"].tap()
+        app.tabBars.buttons["Meal Plan"].tap()
+        XCTAssertTrue(today.waitForExistence(timeout: slowSimulatorTimeout))
+        XCTAssertTrue(today.isHittable, "Reopening the meal plan should scroll to today")
+        app.tabBars.buttons["Recipes"].tap()
+    }
+
     /// Test the recipe flow: recipe list -> recipe detail -> sheets
     func testRecipeFlow() throws {
         try launchSignedIn()
@@ -116,6 +134,7 @@ final class RecipeFlowTests: XCTestCase {
         XCTAssertTrue(newRecipeButton.isHittable, "New Recipe needs an accessible toolbar action")
         newRecipeButton.tap()
         XCTAssertTrue(app.navigationBars["New Recipe"].waitForExistence(timeout: slowSimulatorTimeout))
+        XCTAssertTrue(app.buttons["Choose Photos"].isHittable)
         attachScreenshot(named: "02-NewRecipe")
         app.navigationBars.buttons["Cancel"].tap()
         XCTAssertTrue(app.navigationBars["Recipes"].waitForExistence(timeout: slowSimulatorTimeout))
@@ -247,27 +266,39 @@ final class RecipeFlowTests: XCTestCase {
         try launchSignedIn()
         app.tabBars.buttons["Shopping"].tap()
         XCTAssertTrue(app.navigationBars["Shopping List"].waitForExistence(timeout: slowSimulatorTimeout))
-        app.navigationBars.buttons["Add Item"].tap()
-        let field = app.textFields["Ingredient"]
+        let field = app.textFields["Item name"]
         XCTAssertTrue(field.waitForExistence(timeout: slowSimulatorTimeout))
         // Enough rows to scroll, named for this run so earlier runs' rows
         // don't match.
         let run = Int.random(in: 1000...9999)
         let names = (1...25).map { String(format: "scroll %d item %02d", run, $0) }
+        field.tap()
         for name in names {
             field.typeText(name + "\n")
         }
-        // The list's Done, not the keyboard's return key; the keyboard would
-        // take the swipes below.
-        app.collectionViews.buttons["Done"].tap()
+        app.buttons["Hide keyboard"].tap()
         let first = app.buttons[names[0]]
         XCTAssertTrue(first.waitForExistence(timeout: slowSimulatorTimeout))
-        for _ in 0..<8 where first.isHittable {
+        for _ in 0..<8 {
+            guard first.exists && first.isHittable else { break }
             swipe(.towardEnd)
         }
+        // A row under the pinned header isn't hittable, but can still be
+        // partly visible and therefore the correct row to restore. Move
+        // it fully offscreen before exercising the entry bar and relaunch.
+        swipe(.towardEnd)
         XCTAssertFalse(first.isHittable, "25 items should be enough to scroll past the first")
+        XCTAssertTrue(field.isHittable, "Adding should still be available when scrolled down")
+        field.tap()
+        field.typeText("Extra item " + String(run))
+        app.textFields["Amount (optional)"].tap()
+        app.textFields["Amount (optional)"].typeText("2")
+        app.buttons["Add"].tap()
+        XCTAssertTrue(app.staticTexts["Added Extra item " + String(run)].waitForExistence(timeout: 5))
+        app.buttons["Hide keyboard"].tap()
+        XCTAssertFalse(first.isHittable, "Adding an item should not jump to the top")
         let top = try XCTUnwrap(
-            names.first { app.buttons[$0].isHittable },
+            names.first { app.buttons[$0].exists && app.buttons[$0].isHittable },
             "Some of the added items should be on screen"
         )
 
