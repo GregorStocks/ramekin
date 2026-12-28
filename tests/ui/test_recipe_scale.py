@@ -476,6 +476,31 @@ def test_cooking_view_preserves_checkmarks_and_scale(scale_recipe, page: Page):
     expect(dialog.get_by_role("button", name="Close")).to_be_in_viewport()
 
 
+def test_cook_restores_checks_without_steps(scale_recipe, page: Page):
+    recipe_id, _token = scale_recipe
+
+    # The editor requires instructions, so simulate an imported recipe.
+    def without_steps(route):
+        response = route.fetch()
+        route.fulfill(
+            response=response, json={**response.json(), "instructions": "  \n "}
+        )
+
+    page.route(f"**/api/recipes/{recipe_id}", without_steps)
+    page.reload()
+    cook = page.get_by_role("button", name="Cook", exact=True)
+    cook.click()
+    dialog = page.get_by_role("dialog")
+    ingredient = dialog.get_by_role("checkbox").first
+    ingredient.check()
+    dialog.get_by_role("button", name="Steps").click()
+    expect(dialog.get_by_text("No instructions saved.")).to_be_visible()
+    dialog.get_by_role("button", name="Close").click()
+    cook.click()
+    dialog.get_by_role("button", name="Ingredients").click()
+    expect(ingredient).to_be_checked()
+
+
 def test_recipe_batch_undo(scale_recipe, page: Page, ui_url):
     page.get_by_role("button", name="Add to Shopping List").click()
     page.locator(".modal-actions button.btn-primary").click()

@@ -37,7 +37,8 @@ export default function CookingView(props: {
         Array.isArray(saved?.checked) &&
         Number.isInteger(saved.step) &&
         saved.step >= 0 &&
-        saved.step < steps.length
+        // Step zero is also the initial position for ingredient-only recipes.
+        saved.step < Math.max(1, steps.length)
       )
         return saved;
     } catch {
