@@ -164,7 +164,7 @@ const Layout: ParentComponent = (props) => {
                   Tags
                 </A>
                 <A href="/import" onClick={closeAll}>
-                  Import
+                  Import from Paprika
                 </A>
                 <button
                   type="button"

@@ -3,6 +3,8 @@ import SwiftUI
 struct RecipeAdvancedFiltersSheet: View {
     @Environment(\.dismiss) private var dismiss
 
+    @Binding var photos: PhotoFilter
+    @State private var draftPhotos: PhotoFilter
     @Binding var source: String
     @Binding var createdAfter: String
     @Binding var createdBefore: String
@@ -28,6 +30,7 @@ struct RecipeAdvancedFiltersSheet: View {
     @State private var draftCaloriesMax: String
 
     init(
+        photos: Binding<PhotoFilter>,
         source: Binding<String>,
         createdAfter: Binding<String>,
         createdBefore: Binding<String>,
@@ -37,6 +40,8 @@ struct RecipeAdvancedFiltersSheet: View {
         caloriesMax: Binding<String>,
         onApply: @escaping () -> Void
     ) {
+        _photos = photos
+        _draftPhotos = State(initialValue: photos.wrappedValue)
         _source = source
         _createdAfter = createdAfter
         _createdBefore = createdBefore
@@ -82,6 +87,11 @@ struct RecipeAdvancedFiltersSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Picker("Photos", selection: $draftPhotos) {
+                        ForEach(PhotoFilter.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }
+                }
                 Section("Source") {
                     TextField("e.g. NYTimes", text: $draftSource)
                         .textInputAutocapitalization(.words)
@@ -194,6 +204,7 @@ struct RecipeAdvancedFiltersSheet: View {
     }
 
     private func resetDraftFilters() {
+        draftPhotos = .any
         draftSource = ""
         hasCreatedAfter = false
         draftCreatedAfter = Date()
@@ -214,6 +225,7 @@ struct RecipeAdvancedFiltersSheet: View {
             return
         }
 
+        photos = draftPhotos
         source = RecipeListFilterSupport.normalizedSource(draftSource)
         createdAfter = hasCreatedAfter
             ? RecipeListFilterSupport.dateOnlyString(from: draftCreatedAfter)

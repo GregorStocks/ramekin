@@ -7,7 +7,7 @@ struct ShoppingListView: View {
     @Binding var scrollItemId: String
     @ObservedObject private var store = ShoppingListStore.shared
     @Environment(\.scenePhase) private var scenePhase
-    /// The last delete, which the toast offers to undo.
+    /// The last change, which the toast offers to undo.
     @State private var pendingUndo: ShoppingListUndo?
     /// Rows on screen, from their onAppear/onDisappear: preferences don't
     /// reach out of List rows, so the recipe screen's anchor positions can't
@@ -63,7 +63,7 @@ struct ShoppingListView: View {
                     )
                 }
             }
-            .overlay(alignment: .bottom) {
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let pendingUndo {
                     undoToast(pendingUndo)
                 }
@@ -80,7 +80,7 @@ struct ShoppingListView: View {
         }
     }
 
-    /// How long the toast offers to undo a delete.
+    /// How long the toast offers to undo a change.
     private static let undoToastNanoseconds: UInt64 = 8_000_000_000
 
     private func offerUndo(_ undo: ShoppingListUndo?) {
@@ -107,10 +107,10 @@ struct ShoppingListView: View {
                 withAnimation { pendingUndo = nil }
             }
             .fontWeight(.semibold)
+            .frame(minWidth: 44, minHeight: 44)
         }
         .font(.subheadline.weight(.medium))
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
         .background(.regularMaterial)
         .clipShape(Capsule())
         .padding(.bottom, 8)
@@ -262,7 +262,7 @@ extension ShoppingListView {
     }
 
     private func itemRow(_ item: ShoppingItem) -> some View {
-        ShoppingItemRow(item: item, store: store)
+        ShoppingItemRow(item: item, store: store, offerUndo: offerUndo)
             .onAppear { if let id = item.id { visibleItemIds.insert(id) } }
             .onDisappear { if let id = item.id { visibleItemIds.remove(id) } }
     }
@@ -271,6 +271,9 @@ extension ShoppingListView {
 struct ShoppingItemRow: View {
     let item: ShoppingItem
     let store: ShoppingListStore
+
+    let offerUndo: (ShoppingListUndo?) -> Void
+    @State private var editing = false
 
     private var displayText: String {
         let name = item.item ?? ""
@@ -283,7 +286,7 @@ struct ShoppingItemRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
             Button {
-                store.toggleChecked(item)
+                offerUndo(store.toggleChecked(item))
             } label: {
                 HStack(alignment: .center, spacing: 8) {
                     Image(systemName: item.isChecked ? "checkmark.circle.fill" : "circle")
@@ -317,32 +320,19 @@ struct ShoppingItemRow: View {
             .buttonStyle(.plain)
             .accessibilityValue(item.isChecked ? "Checked" : "Not checked")
 
-            Menu {
-                Button("Auto") {
-                    store.updateCategoryOverride(item, categoryOverride: nil)
-                }
-                ForEach(store.categoryOrder, id: \.self) { category in
-                    Button {
-                        store.updateCategoryOverride(item, categoryOverride: category)
-                    } label: {
-                        HStack {
-                            Text(category)
-                            if item.categoryOverride == category {
-                                Spacer()
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                }
-            } label: {
-                Image(systemName: item.categoryOverride == nil ? "tag" : "tag.fill")
+            Button { editing = true } label: {
+                Image(systemName: "pencil")
                     .foregroundColor(.secondary)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel("Category")
+            .buttonStyle(.plain)
+            .accessibilityLabel("Edit \(item.item ?? "item")")
         }
-        // The 44pt category menu sets the row height, so no extra vertical inset.
+        .sheet(isPresented: $editing) {
+            ShoppingEditor(item: item, store: store)
+        }
+        // The 44pt edit button sets the row height, so no extra vertical inset.
         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
     }
 }

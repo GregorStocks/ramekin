@@ -1,5 +1,5 @@
 import { createEffect, createSignal, Match, on, Switch } from "solid-js";
-import { useParams, useNavigate, A } from "@solidjs/router";
+import { useParams, useLocation, useNavigate, A } from "@solidjs/router";
 import { useAuth } from "../context/AuthContext";
 import RecipeForm from "../components/RecipeForm";
 import {
@@ -22,6 +22,11 @@ type LoadState =
 export default function EditRecipePage() {
   const params = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation<{ fromRecipe?: string }>();
+  const returnToRecipe = () => {
+    if (location.state?.fromRecipe === params.id) navigate(-1);
+    else navigate(`/recipes/${params.id}`, { replace: true });
+  };
   const { getRecipesApi, getPhotosApi, refreshTags, token } = useAuth();
   const [loadState, setLoadState] = createSignal<LoadState>({
     kind: "loading",
@@ -87,7 +92,7 @@ export default function EditRecipePage() {
       refreshTags();
 
       form.markSaved();
-      navigate(`/recipes/${id}`);
+      returnToRecipe();
     } catch (err) {
       const parsed = await parseApiError(err, "Failed to update recipe");
       form.setSaveError(recipeUpdateErrorMessage(parsed));
@@ -136,7 +141,7 @@ export default function EditRecipePage() {
             onSubmit={handleSubmit}
             submitLabel="Save Changes"
             submitLabelSaving="Saving..."
-            cancelHref={`/recipes/${params.id}`}
+            onCancel={returnToRecipe}
             token={token}
           />
         </Match>

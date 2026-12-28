@@ -9,7 +9,10 @@ import {
   onCleanup,
 } from "solid-js";
 import { useParams, A, useNavigate, useSearchParams } from "@solidjs/router";
+import { useReturnScroll } from "../hooks/useReturnScroll";
 import { useAuth } from "../context/AuthContext";
+import { syncShoppingList } from "../utils/shoppingListSyncCache";
+import CookingView from "../components/CookingView";
 import StarRating from "../components/StarRating";
 import CalorieEstimate from "../components/CalorieEstimate";
 import Modal from "../components/Modal";
@@ -78,6 +81,7 @@ export default function ViewRecipePage() {
     getEditRecipeApi,
     getNormalizeApi,
     getScrapeApi,
+    getSyncApi,
     token,
   } = useAuth();
 
@@ -108,7 +112,10 @@ export default function ViewRecipePage() {
 
   const setScale = (v: number) => {
     if (!isValidRecipeScale(v)) return;
-    setSearchParams({ scale: v === 1 ? undefined : String(v) });
+    setSearchParams(
+      { scale: v === 1 ? undefined : String(v) },
+      { replace: true, scroll: false },
+    );
   };
 
   const [customScaleInput, setCustomScaleInput] = createSignal("");
@@ -187,6 +194,36 @@ export default function ViewRecipePage() {
   >(null);
 
   // Shopping list modal state
+  const [cooking, setCooking] = createSignal(false);
+  const [bulkUndo, setBulkUndo] = createSignal<string[]>([]);
+  const [undoError, setUndoError] = createSignal(false);
+  const [undoing, setUndoing] = createSignal(false);
+  let undoTimer: ReturnType<typeof setTimeout>;
+  onCleanup(() => clearTimeout(undoTimer));
+  const offerUndo = (ids: string[]) => {
+    clearTimeout(undoTimer);
+    setUndoError(false);
+    setBulkUndo(ids);
+    undoTimer = setTimeout(() => setBulkUndo([]), 8000);
+  };
+  const undoBatch = async () => {
+    if (undoing()) return;
+    clearTimeout(undoTimer);
+    setUndoing(true);
+    try {
+      await syncShoppingList(
+        getSyncApi(),
+        localStorage,
+        token(),
+        bulkUndo().map((id) => ({ op: "delete", id })),
+      );
+      setBulkUndo([]);
+    } catch {
+      setUndoError(true);
+    } finally {
+      setUndoing(false);
+    }
+  };
   const [showShoppingListModal, setShowShoppingListModal] = createSignal(false);
 
   // Meal plan modal state
@@ -395,6 +432,14 @@ export default function ViewRecipePage() {
     setError: setActionError,
   });
 
+  useReturnScroll(() => !!recipe());
+
+  const jumpToSection = (id: string) => {
+    const section = document.getElementById(id);
+    section?.focus({ preventScroll: true });
+    section?.scrollIntoView({ block: "start" });
+  };
+
   // Seed the normalizing job from the URL, and drop it when the page moves
   // on to another recipe.
   createEffect(
@@ -492,6 +537,13 @@ export default function ViewRecipePage() {
       <Show when={recipe()}>
         {(r) => (
           <>
+            <Show when={cooking()}>
+              <CookingView
+                recipe={r()}
+                scale={scale()}
+                onClose={() => setCooking(false)}
+              />
+            </Show>
             <div class="recipe-top-bar">
               <div class="recipe-nav-links">
                 <button
@@ -512,9 +564,33 @@ export default function ViewRecipePage() {
                 </Show>
               </div>
               <div class="recipe-actions">
-                <A href={`/recipes/${params.id}/edit`} class="btn btn-primary">
-                  Edit
-                </A>
+                <button
+                  type="button"
+                  class="btn btn-primary"
+                  onClick={() => setCooking(true)}
+                >
+                  Cook
+                </button>
+                <button
+                  type="button"
+                  class="btn"
+                  aria-label="Add to Meal Plan"
+                  onClick={openMealPlanModal}
+                  disabled={isViewingHistoricalVersion()}
+                >
+                  Plan
+                </button>
+                <Show when={r().ingredients?.length}>
+                  <button
+                    type="button"
+                    class="btn"
+                    aria-label="Add to Shopping List"
+                    onClick={() => setShowShoppingListModal(true)}
+                    disabled={isViewingHistoricalVersion()}
+                  >
+                    Add to List
+                  </button>
+                </Show>
                 <details
                   class="recipe-more-actions"
                   onKeyDown={(event) => {
@@ -524,7 +600,9 @@ export default function ViewRecipePage() {
                     }
                   }}
                 >
-                  <summary class="btn">More actions</summary>
+                  <summary class="btn" aria-label="More actions">
+                    More
+                  </summary>
                   <div
                     class="recipe-more-actions-panel"
                     ref={(panel) => {
@@ -549,27 +627,13 @@ export default function ViewRecipePage() {
                     }}
                   >
                     <div class="recipe-action-group">
-                      <p class="recipe-action-label">Plan & shop</p>
-                      <button
-                        type="button"
+                      <A
+                        href={`/recipes/${params.id}/edit`}
+                        state={{ fromRecipe: params.id }}
                         class="btn"
-                        onClick={() => setShowShoppingListModal(true)}
-                        data-close-actions="true"
-                        disabled={isViewingHistoricalVersion()}
                       >
-                        Add to Shopping List
-                      </button>
-                      <button
-                        type="button"
-                        class="btn"
-                        onClick={openMealPlanModal}
-                        data-close-actions="true"
-                        disabled={isViewingHistoricalVersion()}
-                      >
-                        Add to Meal Plan
-                      </button>
-                    </div>
-                    <div class="recipe-action-group">
+                        Edit
+                      </A>
                       <p class="recipe-action-label">Update recipe</p>
                       <button
                         type="button"
@@ -788,7 +852,18 @@ export default function ViewRecipePage() {
             <div class="recipe-layout">
               <Show when={r().ingredients && r().ingredients.length > 0}>
                 <div class="recipe-left">
-                  <section class="recipe-section">
+                  <section
+                    class="recipe-section"
+                    id="recipe-ingredients"
+                    tabIndex={-1}
+                  >
+                    <button
+                      class="btn recipe-jump"
+                      type="button"
+                      onClick={() => jumpToSection("recipe-steps")}
+                    >
+                      Steps ↓
+                    </button>
                     <h3>
                       Ingredients
                       <Show when={scale() !== 1}>
@@ -926,7 +1001,16 @@ export default function ViewRecipePage() {
                     </For>
                   </div>
                 </Show>
-                <section class="recipe-section">
+                <section class="recipe-section" id="recipe-steps" tabIndex={-1}>
+                  <Show when={r().ingredients?.length}>
+                    <button
+                      class="btn recipe-jump"
+                      type="button"
+                      onClick={() => jumpToSection("recipe-ingredients")}
+                    >
+                      Ingredients ↑
+                    </button>
+                  </Show>
                   <h3>Instructions</h3>
                   <div class="instructions">{r().instructions}</div>
                 </section>
@@ -1025,7 +1109,32 @@ export default function ViewRecipePage() {
             />
 
             {/* Add to Shopping List Modal */}
+            <Show when={bulkUndo().length}>
+              <div class="shopping-undo-toast" role="status">
+                <span>
+                  {undoError()
+                    ? "Couldn’t undo. Try again."
+                    : `Added ${bulkUndo().length} to shopping list`}
+                </span>
+                <button
+                  class="shopping-undo-button"
+                  disabled={undoing()}
+                  onClick={undoBatch}
+                >
+                  Undo
+                </button>
+                <Show when={undoError()}>
+                  <button
+                    class="shopping-undo-button"
+                    onClick={() => setBulkUndo([])}
+                  >
+                    Dismiss
+                  </button>
+                </Show>
+              </div>
+            </Show>
             <AddToShoppingListModal
+              onAdded={offerUndo}
               isOpen={showShoppingListModal}
               onClose={() => setShowShoppingListModal(false)}
               recipe={r()}

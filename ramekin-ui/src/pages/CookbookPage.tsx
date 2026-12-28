@@ -60,7 +60,7 @@ export default function CookbookPage() {
 
   const setQuery = (query: string) => {
     setSearchInput(query);
-    setSearchParams({ q: query || undefined });
+    setSearchParams({ q: query || undefined }, { replace: true });
   };
 
   const filters = useCookbookFilters({
@@ -110,7 +110,7 @@ export default function CookbookPage() {
     setSearchInput(value);
     const query = value.trim();
     if (query !== searchQuery()) {
-      setSearchParams({ q: query || undefined });
+      setSearchParams({ q: query || undefined }, { replace: true });
     }
   };
 
@@ -121,7 +121,7 @@ export default function CookbookPage() {
 
   const clearSearch = () => {
     setSearchInput("");
-    setSearchParams({ q: undefined });
+    setSearchParams({ q: undefined }, { replace: true });
   };
 
   const setSortOption = (sort: SortOption) => {

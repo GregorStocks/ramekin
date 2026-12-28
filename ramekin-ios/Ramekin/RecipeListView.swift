@@ -3,16 +3,20 @@ import SwiftUI
 struct RecipeListView: View {
     @StateObject private var viewModel: RecipeListViewModel
     @Environment(\.recipeFormDraftMemory) private var draftMemory
+    private let showImported: (UUID) -> Void
+    @State private var scanOnOpen = false
     /// The new-recipe form, and a new recipe from before the app was
     /// terminated offered for resuming.
     @State private var newRecipeFlow = RecipeFormDraftFlow.closed
 
     @MainActor
-    init() {
+    init(showImported: @escaping (UUID) -> Void = { _ in }) {
+        self.showImported = showImported
         _viewModel = StateObject(wrappedValue: RecipeListViewModel())
     }
 
     init(viewModel: RecipeListViewModel) {
+        showImported = { _ in }
         _viewModel = StateObject(wrappedValue: viewModel)
     }
 
@@ -52,11 +56,19 @@ struct RecipeListView: View {
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 Button {
+                    scanOnOpen = false
                     newRecipeFlow.openFresh()
                 } label: {
                     Image(systemName: "plus")
                 }
                 .accessibilityLabel("New Recipe")
+                if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    Button {
+                        scanOnOpen = true
+                        newRecipeFlow.openFresh()
+                    } label: { Image(systemName: "camera") }
+                    .accessibilityLabel("Scan cookbook")
+                }
                 sortMenu
                 NavigationLink(value: NavigationDestination.settings) {
                     Image(systemName: "gear")
@@ -71,7 +83,8 @@ struct RecipeListView: View {
             set: { if !$0 { newRecipeFlow.close() } }
         )) {
             NavigationStack {
-                RecipeFormView(mode: .create, resuming: newRecipeFlow.resumingDraft) {
+                RecipeFormView(mode: .create, resuming: newRecipeFlow.resumingDraft,
+                               scanOnOpen: scanOnOpen, onViewRecipe: showImported) {
                     Task { await viewModel.refresh() }
                 }
             }
@@ -91,6 +104,7 @@ struct RecipeListView: View {
         }
         .sheet(isPresented: $viewModel.showingAdvancedFilters) {
             RecipeAdvancedFiltersSheet(
+                photos: $viewModel.photoFilter,
                 source: $viewModel.sourceFilter,
                 createdAfter: $viewModel.createdAfterFilter,
                 createdBefore: $viewModel.createdBeforeFilter,
@@ -172,6 +186,7 @@ struct RecipeListView: View {
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
             Button("Resume") {
+                scanOnOpen = false
                 newRecipeFlow.resume()
             }
             .font(.footnote.weight(.semibold))
@@ -197,7 +212,6 @@ struct RecipeListView: View {
             advancedFilterLabel: viewModel.advancedFilterLabel,
             hasAdvancedFilters: viewModel.currentFilterState.hasAdvancedFilters,
             hasActiveFilters: viewModel.hasActiveFilters,
-            onSelectPhotoFilter: viewModel.selectPhotoFilter,
             onOpenAdvancedFilters: {
                 viewModel.showingAdvancedFilters = true
             },

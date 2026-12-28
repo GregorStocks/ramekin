@@ -43,6 +43,7 @@ struct AddToShoppingListSheet: View {
     let recipe: RecipeResponse
     let scale: Double
     @Binding var isPresented: Bool
+    var onAdded: (Set<UUID>) -> Void = { _ in }
 
     @State private var selectedIngredients: Set<Int> = []
     @StateObject private var flow = AddSheetFlow()
@@ -171,11 +172,12 @@ struct AddToShoppingListSheet: View {
             confirmation: confirmation,
             dismiss: { isPresented = false },
             add: {
-                try ShoppingListStore.shared.addItemsFromRecipe(
+                let ids = try ShoppingListStore.shared.addItemsFromRecipe(
                     ingredients: ingredients,
                     recipeId: recipe.id,
                     recipeTitle: recipe.title
                 )
+                onAdded(ids)
             }
         )
     }

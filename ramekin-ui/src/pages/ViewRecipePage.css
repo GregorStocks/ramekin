@@ -247,7 +247,23 @@
 }
 
 /* Recipe-view responsive: stack on smaller screens, shrink actions on narrow. */
+.recipe-jump {
+  display: none;
+}
+
 @media (max-width: 960px) {
+  .recipe-jump {
+    display: inline-flex;
+    float: right;
+    min-height: 44px;
+    padding: 0.5rem;
+    margin-top: -0.375rem;
+  }
+
+  .recipe-section {
+    scroll-margin-top: 1rem;
+  }
+
   .recipe-layout {
     grid-template-columns: 1fr;
   }
@@ -281,4 +297,27 @@
   justify-content: space-between;
   gap: 0.75rem;
   margin-bottom: 1rem;
+}
+
+@media (max-width: 600px) {
+  .recipe-top-bar {
+    gap: 4px;
+    margin-bottom: 1rem;
+  }
+  .recipe-actions {
+    width: 100%;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .recipe-actions > .btn,
+  .recipe-actions summary.btn {
+    padding-inline: clamp(6px, 2vw, 13px);
+    font-size: 0.9rem;
+  }
+  .recipe-actions > .btn {
+    flex-grow: 1;
+  }
+  .recipe-more-actions > summary::after {
+    margin-left: 0;
+  }
 }

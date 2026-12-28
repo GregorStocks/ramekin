@@ -32,6 +32,7 @@ def test_scrape_status_page_renders_steps(
 ):
     page = logged_in_page
     page.goto(f"{ui_url}/recipes/new")
+    page.get_by_role("button", name="Paste link").click()
 
     # Kick off a scrape by pasting a URL and clicking Import.
     page.get_by_placeholder("Paste recipe URL...").fill(

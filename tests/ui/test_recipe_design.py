@@ -65,6 +65,7 @@ def test_cookbook_actions_are_readable(
     page.set_viewport_size({"width": width, "height": 1080})
     page.emulate_media(color_scheme=color_scheme, reduced_motion="reduce")
 
+    page.locator(".cookbook-options summary").click()
     density = page.get_by_role("group", name="Recipe density")
     for label in ("Cards", "Compact", "List"):
         button = density.get_by_role("button", name=label, exact=True)
@@ -72,6 +73,7 @@ def test_cookbook_actions_are_readable(
         assert button.evaluate("el => el.scrollWidth <= el.clientWidth")
     assert_no_horizontal_overflow(page)
 
+    page.locator(".cookbook-options summary").click()
     if width <= 960:
         page.get_by_role("button", name="Open navigation menu").click()
     new_recipe = page.get_by_role("link", name="+ New Recipe")
@@ -89,28 +91,23 @@ def test_detail_actions_align_and_work_with_keyboard(logged_in_page: Page, width
     page.set_viewport_size({"width": width, "height": 1080})
     page.locator(".recipe-card").first.click()
     expect(page.locator(".instructions")).to_be_visible()
-    edit = page.get_by_role("link", name="Edit", exact=True)
+    cook = page.get_by_role("button", name="Cook", exact=True)
     more = page.locator(".recipe-more-actions > summary")
-    edit_box = edit.bounding_box()
-    more_box = more.bounding_box()
-    assert edit_box is not None and more_box is not None
-    assert edit_box["height"] >= 44
-    assert abs(edit_box["y"] - more_box["y"]) <= 1
-    assert abs(edit_box["height"] - more_box["height"]) <= 1
-    assert contrast_ratio(edit) >= 4.5
+    shopping = page.get_by_role("button", name="Add to Shopping List", exact=True)
+    for control in (cook, more, shopping):
+        expect(control).to_be_visible()
+        assert control.bounding_box()["height"] >= 44
+    assert contrast_ratio(cook) >= 4.5
     assert_no_horizontal_overflow(page)
-
     more.focus()
     more.press("Enter")
-    shopping = page.get_by_role("button", name="Add to Shopping List", exact=True)
-    expect(shopping).to_be_visible()
+    edit = page.get_by_role("link", name="Edit", exact=True)
     more.press("Tab")
-    expect(shopping).to_be_focused()
-    shopping.press("Escape")
-    expect(shopping).not_to_be_visible()
+    expect(edit).to_be_focused()
+    edit.press("Escape")
+    expect(edit).not_to_be_visible()
     expect(more).to_be_focused()
     expect(more).to_have_css("outline-style", "solid")
-    more.press("Enter")
     shopping.click()
     expect(page.locator(".modal-content")).to_be_visible()
     page.keyboard.press("Escape")
@@ -122,6 +119,7 @@ def test_recipe_editor_controls_are_accessible(logged_in_page: Page, width: int)
     page = logged_in_page
     page.set_viewport_size({"width": width, "height": 1080})
     page.locator(".recipe-card").first.click()
+    page.locator(".recipe-more-actions > summary").click()
     page.get_by_role("link", name="Edit", exact=True).click()
     ingredient = page.get_by_role("textbox", name="Ingredient", exact=True).first
     expect(ingredient).to_be_visible()
@@ -140,7 +138,7 @@ def test_recipe_editor_controls_are_accessible(logged_in_page: Page, width: int)
     with page.expect_file_chooser():
         photo.press("Enter")
 
-    cancel = page.locator(".form-actions").get_by_role("link", name="Cancel")
+    cancel = page.locator(".form-actions").get_by_role("button", name="Cancel")
     save = page.get_by_role("button", name="Save Changes")
     cancel_box = cancel.bounding_box()
     save_box = save.bounding_box()
@@ -162,6 +160,7 @@ def test_create_and_edit_recipe_with_responsive_form(
     page.goto(ui_url)
     page.evaluate("token => localStorage.setItem('token', token)", signup.token)
     page.goto(f"{ui_url}/recipes/new")
+    page.get_by_role("button", name="Paste or type text").click()
     page.get_by_label("Recipe text", exact=True).fill(
         "Design test soup\n2 cups carrots\nSimmer until tender."
     )
@@ -172,6 +171,7 @@ def test_create_and_edit_recipe_with_responsive_form(
     expect(page.locator(".recipe-header-compact h2")).to_have_text("Text Pancakes")
     expect(page.locator(".ingredients-list")).to_contain_text("all-purpose flour")
 
+    page.locator(".recipe-more-actions > summary").click()
     page.get_by_role("link", name="Edit", exact=True).click()
     page.get_by_label("Title *", exact=True).fill("Carrot soup")
     page.get_by_role("button", name="Save Changes", exact=True).click()

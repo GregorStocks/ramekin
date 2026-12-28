@@ -3,6 +3,19 @@ import XCTest
 
 @MainActor
 final class RecipePickerViewModelTests: XCTestCase {
+    func testNewQueryClearsUnrelatedResultsEvenWhenSearchFails() async {
+        let soup = RecipeListTestSupport.makeRecipe(title: "Soup")
+        let model = RecipePickerViewModel(listRecipes: { query in
+            if query != nil { throw URLError(.notConnectedToInternet) }
+            return [soup]
+        })
+        await model.load(searchText: "")
+        XCTAssertEqual(model.recipes.count, 1)
+        await model.load(searchText: "cake")
+        XCTAssertTrue(model.recipes.isEmpty)
+        XCTAssertNotNil(model.error)
+    }
+
     func testSlowOlderResponseCannotOverwriteNewerOne() async {
         let soup = RecipeListTestSupport.makeRecipe(title: "Soup")
         let cake = RecipeListTestSupport.makeRecipe(title: "Cake")

@@ -27,9 +27,7 @@ struct MealPlanView: View {
     var isActive = true
     @Environment(\.scenePhase) private var scenePhase
     @State private var lastActiveDay = Calendar.current.startOfDay(for: Date())
-    @State private var weekStart = MealPlanDateSupport.mondayStart(from: Date())
-    /// Failures of add/edit, shown as an alert.
-    @State private var actionError: String?
+    @State private var weekStart = Calendar.current.startOfDay(for: Date())
 
     @State private var showingRecipePicker = false
     @State private var pickerDate: Date = Date()
@@ -38,12 +36,9 @@ struct MealPlanView: View {
     @State private var deletingMealPlan: MealPlanItem?
     @State private var editingMealPlan: MealPlanItem?
     /// Day to scroll to once an add or edit has reloaded the week. Closing
-    /// the picker sheet can leave the week scrolled back to Monday, so the
+    /// the picker sheet can leave the week scrolled back to the first day, so the
     /// edited day is brought back into view explicitly.
     @State private var scrollTarget: Date?
-    /// Initial layout scroll; subsequent tab selections return to today too.
-    @State private var didScrollToToday = false
-
     private let logger = DebugLogger.shared
 
     var body: some View {
@@ -57,6 +52,7 @@ struct MealPlanView: View {
                 ToolbarItemGroup(placement: .bottomBar) {
                     Button {
                         weekStart = Calendar.current.date(byAdding: .day, value: -7, to: weekStart)!
+                        scrollTarget = weekStart
                     } label: {
                         Image(systemName: "chevron.left")
                     }
@@ -66,6 +62,7 @@ struct MealPlanView: View {
 
                     Button {
                         weekStart = Calendar.current.date(byAdding: .day, value: 7, to: weekStart)!
+                        scrollTarget = weekStart
                     } label: {
                         Image(systemName: "chevron.right")
                     }
@@ -96,9 +93,14 @@ struct MealPlanView: View {
                     date: pickerDate,
                     mealType: pickerMealType
                 ) { recipe in
-                    // Another Add sheet can reassign the picker state before
-                    // this add finishes, so pass the slot along with it.
-                    addMealPlan(recipe: recipe, date: pickerDate, mealType: pickerMealType)
+                    try store.add(
+                        recipeId: recipe.id,
+                        recipeTitle: recipe.title,
+                        thumbnailPhotoId: recipe.thumbnailPhotoId,
+                        date: pickerDate,
+                        mealType: pickerMealType
+                    )
+                    scrollTarget = Calendar.current.startOfDay(for: pickerDate)
                 }
             }
             .sheet(item: $editingMealPlan) { meal in
@@ -132,10 +134,9 @@ struct MealPlanView: View {
             .alert(
                 "Couldn't Update Meal Plan",
                 isPresented: Binding(
-                    get: { actionError != nil || store.refusal != nil },
+                    get: { store.refusal != nil },
                     set: {
                         if !$0 {
-                            actionError = nil
                             store.refusal = nil
                         }
                     }
@@ -143,7 +144,7 @@ struct MealPlanView: View {
             ) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text(actionError ?? store.refusal ?? "")
+                Text(store.refusal ?? "")
             }
             .navigationDestination(for: NavigationDestination.self) { destination in
                 switch destination {
@@ -159,7 +160,7 @@ struct MealPlanView: View {
     private func goToToday() {
         let today = Calendar.current.startOfDay(for: Date())
         lastActiveDay = today
-        weekStart = MealPlanDateSupport.mondayStart(from: today)
+        weekStart = today
         scrollTarget = today
     }
 
@@ -169,23 +170,13 @@ struct MealPlanView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    weekHeader
                     ForEach(daysInWeek, id: \.self) { date in
                         daySection(date: date)
                             .id(date)
                     }
                 }
             }
-            .onAppear {
-                guard !didScrollToToday else { return }
-                didScrollToToday = true
-                let today = Calendar.current.startOfDay(for: Date())
-                guard daysInWeek.contains(today) else { return }
-                // Wait a turn so the lazy stack has laid out before scrolling.
-                DispatchQueue.main.async {
-                    proxy.scrollTo(today, anchor: .top)
-                }
-            }
+            .safeAreaInset(edge: .top, spacing: 0) { weekHeader.background(.bar) }
             .onChange(of: scrollTarget) { target in
                 guard let target else { return }
                 withAnimation {
@@ -275,9 +266,8 @@ struct MealPlanView: View {
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
-                // Keep the full 44pt tap target without making the row
-                // that tall.
-                .padding(.vertical, -10)
+                // Balance the outer padding without overlapping neighboring buttons.
+                .padding(.vertical, -4)
                 .padding(.trailing, -10)
                 .accessibilityLabel("Add \(mealType.displayLabel) on \(dayHeaderText(date))")
             }
@@ -304,22 +294,6 @@ struct MealPlanView: View {
 // MARK: - Editing
 
 extension MealPlanView {
-    private func addMealPlan(recipe: RecipeSummary, date: Date, mealType: MealType) {
-        do {
-            try store.add(
-                recipeId: recipe.id,
-                recipeTitle: recipe.title,
-                thumbnailPhotoId: recipe.thumbnailPhotoId,
-                date: date,
-                mealType: mealType
-            )
-            scrollTarget = Calendar.current.startOfDay(for: date)
-        } catch {
-            logger.log("addMealPlan error: \(error.localizedDescription)", source: "MealPlan")
-            actionError = error.localizedDescription
-        }
-    }
-
     private func updateMealPlan(
         _ meal: MealPlanItem,
         mealDate: Date,

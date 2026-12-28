@@ -4,6 +4,30 @@ import XCTest
 
 @MainActor
 final class RecipePhotoImportTests: XCTestCase {
+    func testLinkDraftResumesAndOpensTheImportedRecipe() async {
+        let job = UUID()
+        let recipe = UUID()
+        var api = RecipeFormViewAPIClient.live
+        api.importLink = { link in
+            XCTAssertEqual(link, "https://example.com/soup")
+            return job
+        }
+        api.getScrape = { id in
+            XCTAssertEqual(id, job)
+            return makeRecipeFormJob(id: id, recipeId: recipe, status: "normalizing")
+        }
+        let model = RecipeFormViewModel(mode: .create, api: api)
+        model.recipeURL = "not a link"
+        XCTAssertFalse(model.canImport)
+        model.recipeURL = " https://example.com/soup "
+        let resumed = RecipeFormViewModel(mode: .create, resuming: model.resumableDraft, api: api)
+        XCTAssertTrue(resumed.canImport)
+        let saved = await resumed.importRecipe()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(resumed.importedRecipeId, recipe)
+        XCTAssertFalse(resumed.hasUnsavedChanges)
+    }
+
     func testPhotoImportUsesUploadedPagesAndFollowsTheJob() async {
         let photos = [UUID(), UUID()]
         let jobId = UUID()

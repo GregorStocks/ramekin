@@ -728,3 +728,52 @@
     transform: none;
   }
 }
+
+.cookbook-options {
+  position: relative;
+}
+.cookbook-options > summary {
+  cursor: pointer;
+  min-height: 44px;
+}
+.cookbook-options > summary::after {
+  content: " ▾";
+}
+.cookbook-options-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  padding: 12px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-modal);
+  display: grid;
+  gap: 8px;
+  max-height: 60vh;
+  overflow: auto;
+}
+.technical-filters {
+  margin-bottom: 1rem;
+}
+.technical-filters summary {
+  cursor: pointer;
+  padding-block: 0.6rem;
+}
+
+@media (max-width: 960px) {
+  .cookbook-utility-bar {
+    gap: 8px;
+  }
+  .cookbook-utility-bar .sort-select {
+    flex: 1 1 0;
+    padding-inline: 6px;
+  }
+  .cookbook-utility-bar .filter-button {
+    flex: 0 0 auto;
+    padding-inline: 10px;
+  }
+  .cookbook-page .page-header {
+    margin-bottom: 0.5rem;
+  }
+}

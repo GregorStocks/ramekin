@@ -23,6 +23,16 @@ export default function CreateRecipePage() {
   );
 
   let photoInput: HTMLInputElement | undefined;
+  let cameraInput: HTMLInputElement | undefined;
+  const [source, setSource] = createSignal<"text" | "url" | "photos">();
+  const addPages = (input: HTMLInputElement) => {
+    const pages = Array.from(input.files ?? []);
+    if (pages.length) {
+      setSource("photos");
+      setPhotos((previous) => [...previous, ...pages]);
+    }
+    input.value = "";
+  };
   const [photos, setPhotos] = createSignal<File[]>([]);
   // Keep successful uploads when a later upload fails, so retry only sends
   // the remaining files. No import job exists until all photos are uploaded.
@@ -46,13 +56,6 @@ export default function CreateRecipePage() {
     "Could not import the photos. Your selection is unchanged; try again.",
   );
 
-  // Keep unsent text and cookbook pages safe when leaving the form.
-  useUnsavedChangesGuard(
-    () =>
-      (textImport.state().kind !== "started" && recipeText().trim() !== "") ||
-      (photoImport.state().kind !== "started" && photos().length > 0),
-  );
-
   // URL import state
   const [importUrl, setImportUrl] = createSignal("");
   const scrape = createStartFlow(
@@ -64,6 +67,28 @@ export default function CreateRecipePage() {
     "Failed to start import",
   );
 
+  const busy = () => scrape.busy() || textImport.busy() || photoImport.busy();
+  const dirty = () =>
+    !!(recipeText().trim() || importUrl().trim() || photos().length);
+  useUnsavedChangesGuard(
+    () =>
+      dirty() &&
+      ![scrape.state(), textImport.state(), photoImport.state()].some(
+        (state) => state.kind === "started",
+      ),
+  );
+  const changeSource = () => {
+    if (
+      dirty() &&
+      !window.confirm("Discard this input and change how you add the recipe?")
+    )
+      return;
+    setPhotos([]);
+    uploadedPhotos.clear();
+    setRecipeText("");
+    setImportUrl("");
+    setSource(undefined);
+  };
   const [showBookmarklet, setShowBookmarklet] = createSignal(false);
   // A long-lived, capture-scoped token minted just for the bookmarklet. Unlike
   // the login session token it doesn't expire, so a saved bookmarklet keeps
@@ -115,50 +140,62 @@ export default function CreateRecipePage() {
 
   return (
     <div class="create-recipe-page">
-      <h2>Create New Recipe</h2>
-
-      <div class="import-section">
-        <div class="import-header">
-          <label for="recipe-photos">Import from photos</label>
-        </div>
-        <div class="import-row photo-import-row">
+      <h2>New Recipe</h2>
+      <Show when={source()}>
+        <button
+          class="btn btn-small change-source"
+          disabled={busy()}
+          onClick={changeSource}
+        >
+          ‹ Change source
+        </button>
+      </Show>
+      <Show when={!source() || source() === "photos"}>
+        <div class="recipe-sources">
           <button
             class="btn"
-            type="button"
+            disabled={busy()}
+            onClick={() => cameraInput?.click()}
+          >
+            Scan cookbook
+          </button>
+          <button
+            class="btn"
+            disabled={busy()}
             onClick={() => photoInput?.click()}
-            disabled={
-              photoImport.busy() || textImport.busy() || !!recipeText().trim()
-            }
           >
             {photos().length ? "Add pages" : "Choose photos"}
           </button>
-          <input
-            ref={photoInput}
-            class="photo-upload-input"
-            id="recipe-photos"
-            type="file"
-            accept="image/*"
-            multiple
-            disabled={
-              photoImport.busy() || textImport.busy() || !!recipeText().trim()
-            }
-            onChange={(e) => {
-              const pages = Array.from(e.currentTarget.files ?? []);
-              setPhotos((previous) => [...previous, ...pages]);
-              e.currentTarget.value = "";
-            }}
-          />
-          <button
-            type="button"
-            class="btn btn-primary"
-            disabled={
-              photoImport.busy() || textImport.busy() || !photos().length
-            }
-            onClick={() => void photoImport.run()}
-          >
-            {photoImport.busy() ? "Importing photos…" : "Import photos"}
-          </button>
+          <Show when={!source()}>
+            <button class="btn" onClick={() => setSource("text")}>
+              Paste or type text
+            </button>
+            <button class="btn" onClick={() => setSource("url")}>
+              Paste link
+            </button>
+          </Show>
         </div>
+        <input
+          ref={photoInput}
+          class="photo-upload-input"
+          aria-label="Import from photos"
+          type="file"
+          accept="image/*"
+          multiple
+          onChange={(e) => addPages(e.currentTarget)}
+        />
+        <input
+          ref={cameraInput}
+          class="photo-upload-input"
+          aria-label="Capture cookbook page"
+          type="file"
+          accept="image/*"
+          capture="environment"
+          onChange={(e) => addPages(e.currentTarget)}
+        />
+        <Show when={photos().length}>
+          <p class="import-hint">Add pages in reading order.</p>
+        </Show>
         <Show when={photos().length}>
           <ol class="photo-import-pages">
             <For each={photos()}>
@@ -178,6 +215,7 @@ export default function CreateRecipePage() {
                         setPhotos((pages) =>
                           pages.filter((page) => page !== photo),
                         );
+                        if (!photos().length) setSource(undefined);
                       }}
                     >
                       Remove
@@ -188,117 +226,126 @@ export default function CreateRecipePage() {
             </For>
           </ol>
         </Show>
-        <p class="import-hint">
-          {recipeText().trim()
-            ? "Clear the recipe text to import photos."
-            : "Add photos of a cookbook or recipe card in reading order."}
-        </p>
+        <Show when={photos().length}>
+          <button
+            class="btn btn-primary"
+            disabled={busy()}
+            onClick={() => void photoImport.run()}
+          >
+            {photoImport.busy() ? "Importing photos…" : "Import photos"}
+          </button>
+        </Show>
         <Show when={photoImport.error()}>
           <p role="alert" class="import-error">
             {photoImport.error()}
           </p>
         </Show>
-      </div>
-
-      <div class="form-group">
-        <label for="recipe-text">Recipe text</label>
-        <textarea
-          id="recipe-text"
-          rows={14}
-          value={recipeText()}
-          onInput={(e) => setRecipeText(e.currentTarget.value)}
-          disabled={
-            textImport.busy() || photoImport.busy() || photos().length > 0
-          }
-          placeholder="Type or paste a whole recipe: title, ingredients, instructions, and any details."
-        />
-      </div>
-      <button
-        class="btn btn-primary"
-        onClick={() => void textImport.run()}
-        disabled={
-          textImport.busy() || photoImport.busy() || !recipeText().trim()
-        }
-      >
-        {textImport.busy() ? "Starting…" : "Import recipe"}
-      </button>
-      <Show when={textImport.error()}>
-        <p role="alert">{textImport.error()}</p>
       </Show>
-
-      {/* URL Import Section */}
-      <div class="import-section">
-        <div class="import-header">
-          <label>Import from URL</label>
-        </div>
-        <div class="import-row">
-          <input
-            type="url"
-            placeholder="Paste recipe URL..."
-            value={importUrl()}
-            onInput={(e) => setImportUrl(e.currentTarget.value)}
-            disabled={scrape.busy()}
-            class="import-input"
-          />
-          <button
-            type="button"
-            class="btn btn-primary"
-            onClick={startScrape}
+      <Show when={source() === "text"}>
+        <div class="form-group">
+          <label for="recipe-text">Recipe text</label>
+          <textarea
+            id="recipe-text"
+            rows={14}
+            value={recipeText()}
+            onInput={(e) => setRecipeText(e.currentTarget.value)}
             disabled={
-              scrape.busy() ||
-              !importUrl().trim() ||
-              photos().length > 0 ||
-              textImport.busy()
+              textImport.busy() || photoImport.busy() || photos().length > 0
             }
-          >
-            {scrape.busy() ? "Starting..." : "Import"}
-          </button>
+            placeholder="Type or paste a whole recipe: title, ingredients, instructions, and any details."
+          />
         </div>
-        <Show when={scrape.error()}>
-          <div class="import-error">
-            <span>{scrape.error()}</span>
-          </div>
-        </Show>
-        <p class="import-hint">
-          Import a recipe from a website. Works with sites that use structured
-          recipe data.
-        </p>
-      </div>
-
-      {/* Bookmarklet Section */}
-      <div class="bookmarklet-section">
         <button
-          type="button"
-          class="bookmarklet-toggle"
-          onClick={toggleBookmarklet}
+          class="btn btn-primary"
+          onClick={() => void textImport.run()}
+          disabled={
+            textImport.busy() || photoImport.busy() || !recipeText().trim()
+          }
         >
-          {showBookmarklet() ? "Hide" : "Show"} Bookmarklet
+          {textImport.busy() ? "Starting…" : "Import recipe"}
         </button>
-        <Show when={showBookmarklet()}>
-          <div class="bookmarklet-content">
-            <p>
-              Drag this link to your bookmarks bar to capture recipes from any
-              page:
-            </p>
-            <Show
-              when={bookmarkletToken()}
-              fallback={
-                <p class="bookmarklet-hint">
-                  {mintBookmarklet.error() ?? "Generating bookmarklet…"}
-                </p>
+        <Show when={textImport.error()}>
+          <p role="alert">{textImport.error()}</p>
+        </Show>
+      </Show>
+      <Show when={source() === "url"}>
+        <div class="import-section">
+          <div class="import-header">
+            <label for="import-url">Import from URL</label>
+          </div>
+          <div class="import-row">
+            <input
+              id="import-url"
+              type="url"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") startScrape();
+              }}
+              placeholder="Paste recipe URL..."
+              value={importUrl()}
+              onInput={(e) => setImportUrl(e.currentTarget.value)}
+              disabled={scrape.busy()}
+              class="import-input"
+            />
+            <button
+              type="button"
+              class="btn btn-primary"
+              onClick={startScrape}
+              disabled={
+                scrape.busy() ||
+                !importUrl().trim() ||
+                photos().length > 0 ||
+                textImport.busy()
               }
             >
-              <a href={bookmarkletCode()} class="bookmarklet-link">
-                Save to Ramekin
-              </a>
-              <p class="bookmarklet-hint">
-                This works even on paywalled sites when you're logged in. The
-                link keeps working indefinitely — no need to regenerate it.
-              </p>
-            </Show>
+              {scrape.busy() ? "Starting..." : "Import"}
+            </button>
           </div>
-        </Show>
-      </div>
+          <Show when={scrape.error()}>
+            <div class="import-error">
+              <span>{scrape.error()}</span>
+            </div>
+          </Show>
+          <p class="import-hint">
+            Import a recipe from a website. Works with sites that use structured
+            recipe data.
+          </p>
+        </div>
+      </Show>
+      <Show when={!source() || source() === "url"}>
+        <div class="bookmarklet-section">
+          <button
+            type="button"
+            class="bookmarklet-toggle"
+            onClick={toggleBookmarklet}
+          >
+            {showBookmarklet() ? "Hide" : "Show"} Bookmarklet
+          </button>
+          <Show when={showBookmarklet()}>
+            <div class="bookmarklet-content">
+              <p>
+                Drag this link to your bookmarks bar to capture recipes from any
+                page:
+              </p>
+              <Show
+                when={bookmarkletToken()}
+                fallback={
+                  <p class="bookmarklet-hint">
+                    {mintBookmarklet.error() ?? "Generating bookmarklet…"}
+                  </p>
+                }
+              >
+                <a href={bookmarkletCode()} class="bookmarklet-link">
+                  Save to Ramekin
+                </a>
+                <p class="bookmarklet-hint">
+                  This works even on paywalled sites when you're logged in. The
+                  link keeps working indefinitely — no need to regenerate it.
+                </p>
+              </Show>
+            </div>
+          </Show>
+        </div>
+      </Show>
     </div>
   );
 }

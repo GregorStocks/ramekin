@@ -1,6 +1,10 @@
 import SwiftUI
 
 struct RecipeFormView: View {
+    enum Source { case text, link }
+    @State private var source: Source?
+    let scanOnOpen: Bool
+    let onViewRecipe: ((UUID) -> Void)?
     var onSaved: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
@@ -14,7 +18,15 @@ struct RecipeFormView: View {
     @State private var importTask: Task<Void, Never>?
 
     /// `resuming` reopens a form the app was terminated on.
-    init(mode: RecipeFormMode, resuming draft: RecipeFormDraft? = nil, onSaved: (() -> Void)? = nil) {
+    init(mode: RecipeFormMode, resuming draft: RecipeFormDraft? = nil, scanOnOpen: Bool = false,
+         onViewRecipe: ((UUID) -> Void)? = nil, onSaved: (() -> Void)? = nil) {
+        self.scanOnOpen = scanOnOpen
+        self.onViewRecipe = onViewRecipe
+        if draft?.recipeURL != nil {
+            _source = State(initialValue: .link)
+        } else if draft?.recipeText.isEmpty == false {
+            _source = State(initialValue: .text)
+        }
         self.onSaved = onSaved
         _viewModel = StateObject(wrappedValue: RecipeFormViewModel(mode: mode, resuming: draft))
     }
@@ -27,7 +39,7 @@ struct RecipeFormView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") {
+                Button(viewModel.importJobId != nil ? "Close" : "Cancel") {
                     if viewModel.hasUnsavedChanges {
                         showingDiscardConfirmation = true
                     } else {
@@ -140,8 +152,9 @@ struct RecipeFormView: View {
             errorSection
                 .id(Self.errorSectionId)
             if viewModel.mode == .create {
-                RecipePhotosSection(viewModel: viewModel)
-                if viewModel.formData.photoIds.isEmpty { recipeTextSection }
+                if viewModel.importedRecipeId == nil {
+                    sourceSectionForImport
+                }
                 importProgressSection
             } else {
                 titleSection
@@ -163,6 +176,40 @@ struct RecipeFormView: View {
 // MARK: - Form Sections
 
 extension RecipeFormView {
+    @ViewBuilder private var sourceSectionForImport: some View {
+        if let source {
+            if source == .text {
+                recipeTextSection
+            } else {
+                Section {
+                    TextField("https://…", text: $viewModel.recipeURL)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .accessibilityLabel("Recipe URL")
+                        .disabled(!viewModel.canEditRecipeText)
+                } header: {
+                    Text("Recipe link")
+                } footer: {
+                    if !viewModel.recipeURL.isEmpty && viewModel.canEditRecipeText && !viewModel.canImport {
+                        Text("Enter the full link, including https:// or http://.")
+                    }
+                }
+            }
+            if viewModel.canEditRecipeText && viewModel.recipeText.isEmpty && viewModel.recipeURL.isEmpty {
+                Button("Change source") { self.source = nil }
+            }
+        } else {
+            RecipePhotosSection(viewModel: viewModel, scanOnOpen: scanOnOpen)
+            if viewModel.formData.photoIds.isEmpty && !viewModel.isUploadingPhoto && viewModel.canEditRecipeText {
+                Section {
+                    Button { self.source = .text } label: { Label("Paste or type text", systemImage: "doc.text") }
+                    Button { self.source = .link } label: { Label("Paste link", systemImage: "link") }
+                }
+            }
+        }
+    }
+
     private var recipeTextSection: some View {
         Section {
             TextEditor(text: $viewModel.recipeText)
@@ -179,12 +226,15 @@ extension RecipeFormView {
     /// The step's primary action lives in the navigation bar so it stays
     /// reachable above the keyboard however long the pasted text is. Once
     /// the recipe is saved the form stays open on the job's steps, so the
-    /// extraction's warnings can be read, until Done.
+    /// extraction's warnings can be read, until the user opens the recipe or closes the sheet.
     @ViewBuilder private var importButton: some View {
         if viewModel.isImporting {
             ProgressView().accessibilityLabel("Importing recipe")
-        } else if viewModel.importedRecipeId != nil {
-            Button("Done") { close() }
+        } else if let id = viewModel.importedRecipeId {
+            Button("View Recipe") {
+                close()
+                onViewRecipe?(id)
+            }
                 .fontWeight(.semibold)
         } else {
             Button(viewModel.lostTrackOfImport ? "Check Again" : "Import") {

@@ -45,9 +45,6 @@ def modal_page(page: Page, api_url: str, ui_url: str) -> Page:
 
 
 def open_recipe_modal(page: Page, title: str) -> Locator:
-    more = page.locator(".recipe-more-actions > summary")
-    more.focus()
-    more.press("Enter")
     action = page.get_by_role("button", name=title, exact=True)
     action.focus()
     action.press("Enter")
@@ -72,7 +69,7 @@ def test_dialog_keyboard_containment_and_return_focus(modal_page: Page, title: s
     last = dialog.get_by_role("button", name=re.compile(r"^Add(?: \d+ items)?$"))
 
     # Even programmatic focus cannot move into the inert background.
-    page.get_by_role("link", name="Edit", exact=True, include_hidden=True).evaluate(
+    page.get_by_role("button", name="Cook", exact=True, include_hidden=True).evaluate(
         "element => element.focus()"
     )
     expect(heading).to_be_focused()
@@ -96,14 +93,14 @@ def test_dialog_keyboard_containment_and_return_focus(modal_page: Page, title: s
 
     page.keyboard.press("Escape")
     expect(dialog).not_to_be_visible()
-    expect(page.locator(".recipe-more-actions > summary")).to_be_focused()
+    expect(page.get_by_role("button", name=title, exact=True)).to_be_focused()
     expect(page.locator("body")).not_to_have_css("overflow", "hidden")
 
     # A fresh dialog must work after native cancellation and DOM disposal.
     reopened = open_recipe_modal(page, title)
     reopened.get_by_role("button", name="Cancel", exact=True).click()
     expect(reopened).not_to_be_visible()
-    expect(page.locator(".recipe-more-actions > summary")).to_be_focused()
+    expect(page.get_by_role("button", name=title, exact=True)).to_be_focused()
 
 
 def test_dialog_skips_disabled_controls_and_backdrop_restores_scroll(modal_page: Page):
@@ -123,7 +120,9 @@ def test_dialog_skips_disabled_controls_and_backdrop_restores_scroll(modal_page:
     expect(dialog).to_be_visible()
     page.mouse.click(4, 4)
     expect(dialog).not_to_be_visible()
-    expect(page.locator(".recipe-more-actions > summary")).to_be_focused()
+    expect(
+        page.get_by_role("button", name="Add to Shopping List", exact=True)
+    ).to_be_focused()
     expect(page.locator("body")).to_have_css("overflow", "scroll")
 
 
@@ -155,7 +154,9 @@ def test_dialog_keeps_focus_when_async_action_removes_controls(modal_page: Page)
 
     page.clock.run_for(1500)
     expect(dialog).not_to_be_visible()
-    expect(page.locator(".recipe-more-actions > summary")).to_be_focused()
+    expect(
+        page.get_by_role("button", name="Add to Shopping List", exact=True)
+    ).to_be_focused()
     expect(page.locator("body")).not_to_have_css("overflow", "hidden")
 
 

@@ -1,6 +1,5 @@
 import { Show, For } from "solid-js";
 import type { Accessor } from "solid-js";
-import { A } from "@solidjs/router";
 import TagInput from "./TagInput";
 import StarRating from "./StarRating";
 import PhotoThumbnail from "./PhotoThumbnail";
@@ -12,7 +11,7 @@ export interface RecipeFormProps {
   onSubmit: (e: Event) => void;
   submitLabel: string;
   submitLabelSaving: string;
-  cancelHref: string;
+  onCancel: () => void;
   token: Accessor<string | null | undefined>;
 }
 
@@ -236,9 +235,14 @@ export default function RecipeForm(props: RecipeFormProps) {
       </Show>
 
       <div class="form-actions">
-        <A href={props.cancelHref} class="btn">
+        <button
+          type="button"
+          class="btn"
+          disabled={props.form.saving()}
+          onClick={props.onCancel}
+        >
           Cancel
-        </A>
+        </button>
         <button
           type="submit"
           class="btn btn-primary"

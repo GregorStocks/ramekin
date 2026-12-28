@@ -23,13 +23,26 @@ final class RecipeFlowTests: XCTestCase {
         app = nil
     }
 
-    /// Launch already signed in as the seeded user and wait for the recipe
-    /// list.
-    private func launchSignedIn(file: StaticString = #filePath, line: UInt = #line) throws {
-        let token = try signInOverHTTP(username: "t", password: "t")
+    /// Isolate the long list from previous runs and keep its rows in a fixed
+    /// aisle so background categorization can't move the scroll anchor.
+    private func launchSignedIn(shoppingItems: [String] = [], file: StaticString = #filePath, line: UInt = #line) throws {
+        let newAccount = !shoppingItems.isEmpty
+        let username = newAccount ? "shopping_" + String(UUID().uuidString.prefix(12)) : "t"
+        let login = try post(
+            newAccount ? "auth/signup" : "auth/login",
+            body: ["username": username, "password": newAccount ? "testpass123" : "t"]
+        )
+        let token = try XCTUnwrap(login["token"] as? String)
+        if newAccount {
+            let ops: [[String: Any]] = shoppingItems.enumerated().map { index, name in
+                ["op": "create", "id": UUID().uuidString,
+                 "fields": ["item": name, "category_override": "Produce", "sort_order": index] as [String: Any]]
+            }
+            _ = try post("sync/shopping-list", body: ["ops": ops], token: token)
+        }
         app.launchEnvironment["RAMEKIN_UITEST_SERVER_URL"] = serverURL
         app.launchEnvironment["RAMEKIN_UITEST_TOKEN"] = token
-        app.launchEnvironment["RAMEKIN_UITEST_USERNAME"] = "t"
+        app.launchEnvironment["RAMEKIN_UITEST_USERNAME"] = username
         app.launch()
         XCTAssertTrue(
             app.navigationBars["Recipes"].waitForExistence(timeout: slowSimulatorTimeout),
@@ -39,17 +52,15 @@ final class RecipeFlowTests: XCTestCase {
         )
     }
 
-    /// Sign in against the test backend directly and return the session token.
-    private func signInOverHTTP(username: String, password: String) throws -> String {
-        let url = try XCTUnwrap(URL(string: "\(serverURL)/api/auth/login"))
+    private func post(_ path: String, body: [String: Any], token: String? = nil) throws -> [String: Any] {
+        let url = try XCTUnwrap(URL(string: "\(serverURL)/api/\(path)"))
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(
-            withJSONObject: ["username": username, "password": password]
-        )
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let response = HTTPResponseBox()
-        let finished = expectation(description: "Sign in over HTTP")
+        let finished = expectation(description: path)
         URLSession.shared.dataTask(with: request) { data, urlResponse, error in
             response.data = data
             response.status = (urlResponse as? HTTPURLResponse)?.statusCode
@@ -60,9 +71,9 @@ final class RecipeFlowTests: XCTestCase {
         if let error = response.error {
             throw error
         }
-        XCTAssertEqual(response.status, 200, "Sign in over HTTP failed")
-        let body = try JSONSerialization.jsonObject(with: try XCTUnwrap(response.data))
-        return try XCTUnwrap((body as? [String: Any])?["token"] as? String)
+        XCTAssertTrue((200..<300).contains(response.status ?? 0), "Request failed for \(path)")
+        let json = try JSONSerialization.jsonObject(with: try XCTUnwrap(response.data))
+        return try XCTUnwrap(json as? [String: Any])
     }
 
     /// Input can finish before a slow simulator's accessibility snapshot
@@ -128,7 +139,14 @@ final class RecipeFlowTests: XCTestCase {
             XCTFail("Recipe list has no rows. Seed data from make seed is required for UI tests.")
             return
         }
+        let filters = app.buttons["Filters"]
+        XCTAssertTrue(filters.waitForExistence(timeout: 5))
+        XCTAssertTrue(filters.isHittable)
         attachScreenshot(named: "02-RecipeList")
+        filters.tap()
+        XCTAssertTrue(app.navigationBars["Advanced Filters"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["Recipes"].waitForExistence(timeout: 5))
 
         let newRecipeButton = app.navigationBars.buttons["New Recipe"]
         XCTAssertTrue(newRecipeButton.isHittable, "New Recipe needs an accessible toolbar action")
@@ -153,10 +171,18 @@ final class RecipeFlowTests: XCTestCase {
         )
         attachScreenshot(named: "03-RecipeDetail")
 
-        let editButton = app.navigationBars.buttons["Edit Recipe"]
+        let moreActions = app.navigationBars.buttons["More recipe actions"]
+        XCTAssertTrue(moreActions.waitForExistence(timeout: slowSimulatorTimeout))
+        let cook = app.buttons["Cook"]
+        XCTAssertTrue(cook.waitForExistence(timeout: slowSimulatorTimeout))
+        cook.tap()
+        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: slowSimulatorTimeout))
+        app.buttons["Steps"].tap()
+        app.buttons["Ingredients"].tap()
+        app.buttons["Close"].tap()
+        moreActions.tap()
+        let editButton = app.buttons["Edit Recipe"]
         XCTAssertTrue(editButton.waitForExistence(timeout: slowSimulatorTimeout))
-        XCTAssertTrue(editButton.isHittable, "Edit should be directly available without opening More actions")
-        XCTAssertTrue(app.navigationBars.buttons["More recipe actions"].isHittable)
         editButton.tap()
         XCTAssertTrue(app.navigationBars["Edit Recipe"].waitForExistence(timeout: slowSimulatorTimeout))
         attachScreenshot(named: "04-EditRecipe")
@@ -175,16 +201,14 @@ final class RecipeFlowTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(removeIngredient.frame.height, 44)
         attachScreenshot(named: "05-IngredientEditor")
         app.navigationBars.buttons["Cancel"].tap()
-        XCTAssertTrue(editButton.waitForExistence(timeout: slowSimulatorTimeout))
+        XCTAssertTrue(moreActions.waitForExistence(timeout: slowSimulatorTimeout))
 
         // Native sheets must expose their title and controls while keeping
         // the underlying recipe actions out of reach until dismissal.
-        let moreActions = app.navigationBars.buttons["More recipe actions"]
-        moreActions.tap()
         app.buttons["Add to Shopping List"].tap()
         let shoppingBar = app.navigationBars["Add to Shopping List"]
         XCTAssertTrue(shoppingBar.waitForExistence(timeout: slowSimulatorTimeout))
-        XCTAssertFalse(editButton.isHittable)
+        XCTAssertFalse(moreActions.isHittable)
         // Rows are grouped by shopping category, so ingredient 0 can sit in
         // a later section below the fold; use whichever row comes first.
         let ingredient = app.buttons
@@ -200,18 +224,16 @@ final class RecipeFlowTests: XCTestCase {
         XCTAssertTrue(moreActions.waitForExistence(timeout: slowSimulatorTimeout))
         XCTAssertTrue(moreActions.isHittable)
 
-        moreActions.tap()
         app.buttons["Add to Shopping List"].tap()
         XCTAssertTrue(shoppingBar.waitForExistence(timeout: slowSimulatorTimeout))
         assertAccessibleValue(ingredient, equals: "Selected")
         shoppingBar.buttons["Cancel"].tap()
         XCTAssertTrue(moreActions.waitForExistence(timeout: slowSimulatorTimeout))
 
-        moreActions.tap()
         app.buttons["Add to Meal Plan"].tap()
         let mealPlanBar = app.navigationBars["Add to Meal Plan"]
         XCTAssertTrue(mealPlanBar.waitForExistence(timeout: slowSimulatorTimeout))
-        XCTAssertFalse(editButton.isHittable)
+        XCTAssertFalse(moreActions.isHittable)
         XCTAssertTrue(mealPlanBar.buttons["Add"].isHittable)
         attachScreenshot(named: "07-MealPlanSheet")
         mealPlanBar.buttons["Cancel"].tap()
@@ -227,7 +249,7 @@ final class RecipeFlowTests: XCTestCase {
         let recipeCell = app.cells.firstMatch
         XCTAssertTrue(recipeCell.waitForExistence(timeout: 60), "Seed data from make seed is required")
         recipeCell.tap()
-        XCTAssertTrue(app.navigationBars.buttons["Edit Recipe"].waitForExistence(timeout: slowSimulatorTimeout))
+        XCTAssertTrue(app.navigationBars.buttons["More recipe actions"].waitForExistence(timeout: slowSimulatorTimeout))
         let recipeTitle = app.navigationBars.firstMatch.identifier
 
         let doubleScale = app.buttons["2x"]
@@ -248,7 +270,7 @@ final class RecipeFlowTests: XCTestCase {
             app.navigationBars[recipeTitle].waitForExistence(timeout: slowSimulatorTimeout),
             "Relaunch should restore the open recipe"
         )
-        XCTAssertTrue(app.navigationBars.buttons["Edit Recipe"].waitForExistence(timeout: slowSimulatorTimeout))
+        XCTAssertTrue(app.navigationBars.buttons["More recipe actions"].waitForExistence(timeout: slowSimulatorTimeout))
         XCTAssertTrue(doubleScale.waitForExistence(timeout: slowSimulatorTimeout))
         XCTAssertTrue(
             waitUntilNotHittable(doubleScale),
@@ -263,20 +285,12 @@ final class RecipeFlowTests: XCTestCase {
     }
 
     func testRelaunchAfterTerminationRestoresShoppingListScroll() throws {
-        try launchSignedIn()
+        let names = (1...25).map { String(format: "scroll item %02d", $0) }
+        try launchSignedIn(shoppingItems: names)
         app.tabBars.buttons["Shopping"].tap()
         XCTAssertTrue(app.navigationBars["Shopping List"].waitForExistence(timeout: slowSimulatorTimeout))
         let field = app.textFields["Item name"]
         XCTAssertTrue(field.waitForExistence(timeout: slowSimulatorTimeout))
-        // Enough rows to scroll, named for this run so earlier runs' rows
-        // don't match.
-        let run = Int.random(in: 1000...9999)
-        let names = (1...25).map { String(format: "scroll %d item %02d", run, $0) }
-        field.tap()
-        for name in names {
-            field.typeText(name + "\n")
-        }
-        app.buttons["Hide keyboard"].tap()
         let first = app.buttons[names[0]]
         XCTAssertTrue(first.waitForExistence(timeout: slowSimulatorTimeout))
         for _ in 0..<8 {
@@ -290,11 +304,11 @@ final class RecipeFlowTests: XCTestCase {
         XCTAssertFalse(first.isHittable, "25 items should be enough to scroll past the first")
         XCTAssertTrue(field.isHittable, "Adding should still be available when scrolled down")
         field.tap()
-        field.typeText("Extra item " + String(run))
+        field.typeText("Extra item")
         app.textFields["Amount (optional)"].tap()
         app.textFields["Amount (optional)"].typeText("2")
         app.buttons["Add"].tap()
-        XCTAssertTrue(app.staticTexts["Added Extra item " + String(run)].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Added Extra item"].waitForExistence(timeout: 5))
         app.buttons["Hide keyboard"].tap()
         XCTAssertFalse(first.isHittable, "Adding an item should not jump to the top")
         let top = try XCTUnwrap(
@@ -316,6 +330,20 @@ final class RecipeFlowTests: XCTestCase {
             "Relaunch should restore how far down the shopping list was scrolled"
         )
         attachScreenshot(named: "12-RestoredShoppingScroll")
+        restoredTop.tap()
+        let undo = app.buttons["Undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        undo.tap()
+        let edit = app.buttons["Edit " + top]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.tap()
+        let note = app.textFields["Note"]
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
+        note.tap()
+        note.typeText("unsalted")
+        app.navigationBars.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS 'unsalted'")).firstMatch
+            .waitForExistence(timeout: 5))
 
         leaveRecipeListAsRestoredPlace()
     }
@@ -327,7 +355,8 @@ final class RecipeFlowTests: XCTestCase {
         let recipeCell = app.cells.firstMatch
         XCTAssertTrue(recipeCell.waitForExistence(timeout: 60), "Seed data from make seed is required")
         recipeCell.tap()
-        let editButton = app.navigationBars.buttons["Edit Recipe"]
+        app.navigationBars.buttons["More recipe actions"].tap()
+        let editButton = app.buttons["Edit Recipe"]
         XCTAssertTrue(editButton.waitForExistence(timeout: slowSimulatorTimeout))
         editButton.tap()
         XCTAssertTrue(app.navigationBars["Edit Recipe"].waitForExistence(timeout: slowSimulatorTimeout))
@@ -362,7 +391,7 @@ final class RecipeFlowTests: XCTestCase {
         let discard = app.buttons["Discard Changes"]
         XCTAssertTrue(discard.waitForExistence(timeout: slowSimulatorTimeout))
         discard.tap()
-        XCTAssertTrue(editButton.waitForExistence(timeout: slowSimulatorTimeout))
+        XCTAssertTrue(app.navigationBars.buttons["More recipe actions"].waitForExistence(timeout: slowSimulatorTimeout))
         XCTAssertFalse(resume.exists, "Discarding the resumed edit should not offer it again")
 
         leaveRecipeListAsRestoredPlace()

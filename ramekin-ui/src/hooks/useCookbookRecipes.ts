@@ -1,4 +1,5 @@
 import { createEffect, onCleanup, onMount, type Accessor } from "solid-js";
+import { useReturnScroll } from "./useReturnScroll";
 import type { RecipesApi } from "ramekin-client";
 
 import type { SortOption } from "../pages/cookbook/query";
@@ -16,6 +17,19 @@ interface UseCookbookRecipesOptions {
 
 export function useCookbookRecipes(options: UseCookbookRecipesOptions) {
   const state = createCookbookRecipeRequests(options);
+
+  // Stop restoring if a page failed, instead of retrying it in a loop.
+  let lastOffset = -1;
+  useReturnScroll(
+    () =>
+      state.recipes().length > 0 && !state.loading() && !state.loadingMore(),
+    () => {
+      if (!state.hasMore() || state.offset() === lastOffset) return false;
+      lastOffset = state.offset();
+      state.loadMore();
+      return true;
+    },
+  );
 
   const handleScroll = () => {
     const root = document.documentElement;

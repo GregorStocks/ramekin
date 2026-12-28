@@ -147,6 +147,7 @@ def test_pdf_export_closed_while_generating_saves_nothing(
     page.on("download", lambda download: downloads.append(download))
 
     log_in(page, ui_url, username, password)
+    page.locator(".cookbook-options summary").click()
     page.get_by_role("button", name="Select", exact=True).click()
     page.locator(".recipe-card-checkbox").first.check()
     page.get_by_role("button", name="Export to PDF").click()

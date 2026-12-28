@@ -7,7 +7,6 @@ struct RecipeListFilterBar: View {
     let advancedFilterLabel: String
     let hasAdvancedFilters: Bool
     let hasActiveFilters: Bool
-    let onSelectPhotoFilter: (PhotoFilter) -> Void
     let onOpenAdvancedFilters: () -> Void
     let onToggleTag: (String) -> Void
     let onClearFilters: () -> Void
@@ -18,40 +17,11 @@ struct RecipeListFilterBar: View {
     }
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                photoFilterMenu
-                advancedFiltersButton
-                tagFiltersButton
-
-                ForEach(selectedTagNames, id: \.self) { tagName in
-                    Button {
-                        onToggleTag(tagName)
-                    } label: {
-                        HierarchicalTagChip(name: tagName, isSelected: true)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Removes this tag filter")
-                }
-
-                if hasActiveFilters {
-                    Button {
-                        onClearFilters()
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundColor(.secondary)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Clear Filters")
-                }
-            }
-            // The chips' 44pt hit areas supply the bar's vertical spacing.
-            .padding(.horizontal)
+        ViewThatFits(in: .horizontal) {
+            chips.fixedSize(horizontal: true, vertical: false)
+            ScrollView(.horizontal, showsIndicators: false) { chips }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .sheet(isPresented: $showingTagFilters) {
             RecipeTagFiltersSheet(
                 availableTags: availableTags,
@@ -59,6 +29,43 @@ struct RecipeListFilterBar: View {
                 onToggleTag: onToggleTag
             )
         }
+    }
+
+    private var chips: some View {
+        HStack(spacing: 8) {
+            advancedFiltersButton
+            if photoFilter != .any {
+                Button(action: onOpenAdvancedFilters) { chipView(text: photoFilter.label, isSelected: true) }
+            }
+            tagFiltersButton
+
+            ForEach(selectedTagNames, id: \.self) { tagName in
+                Button {
+                    onToggleTag(tagName)
+                } label: {
+                    HierarchicalTagChip(name: tagName, isSelected: true)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Removes this tag filter")
+            }
+
+            if hasActiveFilters {
+                Button {
+                    onClearFilters()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundColor(.secondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear Filters")
+            }
+        }
+        // The chips' 44pt hit areas supply the bar's vertical spacing.
+        .padding(.horizontal)
     }
 
     private var advancedFiltersButton: some View {
@@ -72,29 +79,6 @@ struct RecipeListFilterBar: View {
             )
         }
         .buttonStyle(.plain)
-    }
-
-    private var photoFilterMenu: some View {
-        Menu {
-            ForEach(PhotoFilter.allCases, id: \.self) { filter in
-                Button {
-                    onSelectPhotoFilter(filter)
-                } label: {
-                    if photoFilter == filter {
-                        Label(filter.label, systemImage: "checkmark")
-                    } else {
-                        Text(filter.label)
-                    }
-                }
-            }
-        } label: {
-            chipView(
-                text: photoFilter != .any ? photoFilter.label : nil,
-                icon: "camera",
-                isSelected: photoFilter != .any
-            )
-        }
-        .accessibilityLabel("Photo filter: \(photoFilter.label)")
     }
 
     private var tagFiltersButton: some View {

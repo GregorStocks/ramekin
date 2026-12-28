@@ -419,8 +419,7 @@ def test_shopping_list_uses_scaled_amounts(scale_recipe, api_url, page: Page):
 
     page.locator(".scale-preset", has_text="2×").click()
     page.wait_for_url(lambda url: "scale=2" in url)
-    page.locator(".recipe-more-actions > summary").click()
-    page.locator("button", has_text="Add to Shopping List").click()
+    page.get_by_role("button", name="Add to Shopping List").click()
     page.wait_for_selector(".add-shopping-modal")
 
     modal_text = page.locator(".add-shopping-modal").inner_text()
@@ -443,3 +442,93 @@ def test_shopping_list_uses_scaled_amounts(scale_recipe, api_url, page: Page):
     assert by_item["eggs"] == "6"
     assert by_item["salt"] == "to taste"
     assert by_item["cardamom"] == "12-16 pods"
+
+
+def test_cancel_and_back_preserve_scale(scale_recipe, page: Page):
+    page.locator(".scale-preset", has_text="2×").click()
+    scaled = page.url
+    page.locator(".recipe-more-actions summary").click()
+    page.get_by_role("link", name="Edit", exact=True).click()
+    page.get_by_role("button", name="Cancel", exact=True).click()
+    expect(page).to_have_url(scaled)
+    expect(page.locator(".scale-preset.active")).to_have_text("2×")
+    page.locator(".back-link").click()
+    expect(page.locator(".cookbook-page")).to_be_visible()
+
+
+def test_cooking_view_preserves_checkmarks_and_scale(scale_recipe, page: Page):
+    page.set_viewport_size({"width": 320, "height": 600})
+    page.locator(".scale-preset", has_text="2×").click()
+    cook = page.get_by_role("button", name="Cook", exact=True)
+    cook.click()
+    dialog = page.get_by_role("dialog")
+    flour = dialog.get_by_role("checkbox", name="4 cups flour")
+    flour.check()
+    dialog.get_by_role("button", name="Steps").click()
+    expect(dialog.locator("[aria-current=step]")).to_contain_text("Mix and bake.")
+    dialog.get_by_role("button", name="Close").click()
+    page.reload()
+    cook.click()
+    dialog.get_by_role("button", name="Ingredients").click()
+    expect(flour).to_be_checked()
+    dialog.get_by_role("button", name="Reset").click()
+    expect(flour).not_to_be_checked()
+    expect(dialog.get_by_role("button", name="Close")).to_be_in_viewport()
+
+
+def test_recipe_batch_undo(scale_recipe, page: Page, ui_url):
+    page.get_by_role("button", name="Add to Shopping List").click()
+    page.locator(".modal-actions button.btn-primary").click()
+    page.get_by_role("button", name="Undo").click()
+    expect(page.locator(".shopping-undo-toast")).not_to_be_visible()
+    page.goto(f"{ui_url}/shopping-list")
+    expect(page.get_by_text("Your shopping list is empty.")).to_be_visible()
+
+
+def test_recipe_section_jumps(scale_recipe, page: Page):
+    page.set_viewport_size({"width": 390, "height": 600})
+    length = page.evaluate("history.length")
+    page.get_by_role("button", name="Steps ↓").click()
+    expect(page.locator("#recipe-steps")).to_be_focused()
+    page.get_by_role("button", name="Ingredients ↑").click()
+    expect(page.locator("#recipe-ingredients")).to_be_focused()
+    assert page.evaluate("history.length") == length
+
+
+def test_saving_edits_returns_to_scaled_recipe(scale_recipe, page: Page):
+    page.locator(".scale-preset", has_text="2×").click()
+    page.wait_for_url(lambda url: "scale=2" in url)
+    scaled = page.url
+    page.locator(".recipe-more-actions summary").click()
+    page.get_by_role("link", name="Edit", exact=True).click()
+    page.locator("#title").fill("Revised recipe")
+    page.get_by_role("button", name="Save Changes").click()
+    expect(page).to_have_url(scaled)
+    expect(page.locator(".view-recipe-page h2")).to_have_text("Revised recipe")
+    page.get_by_role("button", name="Add to Shopping List").click()
+    expect(page.locator(".add-shopping-modal")).to_contain_text("4 cups flour")
+    page.keyboard.press("Escape")
+    page.go_back()
+    expect(page.locator(".cookbook-page")).to_be_visible()
+
+
+def test_cook_keeps_screen_awake_only_while_open(scale_recipe, page: Page):
+    page.evaluate("""() => {
+        window.wakeEvents = [];
+        Object.defineProperty(navigator, "wakeLock", {value: {
+            request: async type => {
+                wakeEvents.push(type);
+                const lock = new EventTarget();
+                lock.release = async () => {
+                    wakeEvents.push("release");
+                    lock.dispatchEvent(new Event("release"));
+                };
+                return lock;
+            }
+        }});
+    }""")
+    page.get_by_role("button", name="Cook", exact=True).click()
+    expect(page.locator(".cook-status")).to_contain_text("Screen stays on")
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("dialog")).not_to_be_visible()
+    assert page.evaluate("wakeEvents") == ["screen", "release"]

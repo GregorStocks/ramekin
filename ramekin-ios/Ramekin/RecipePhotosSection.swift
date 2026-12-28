@@ -4,6 +4,8 @@ import SwiftUI
 
 struct RecipePhotosSection: View {
     @ObservedObject var viewModel: RecipeFormViewModel
+    var scanOnOpen = false
+    @State private var requestedScan = false
     @State private var showingCamera = false
     @State private var cameraDenied = false
 
@@ -27,15 +29,9 @@ struct RecipePhotosSection: View {
             }
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
                 Button {
-                    Task {
-                        if await AVCaptureDevice.requestAccess(for: .video) {
-                            showingCamera = true
-                        } else {
-                            cameraDenied = true
-                        }
-                    }
+                    requestCamera()
                 } label: {
-                    Label("Take Photo", systemImage: "camera")
+                    Label(viewModel.mode == .create ? "Scan cookbook" : "Take Photo", systemImage: "camera")
                 }
             }
             if let photoUploadError = viewModel.photoUploadError {
@@ -57,6 +53,11 @@ struct RecipePhotosSection: View {
                 Task { await viewModel.uploadSelectedPhotos() }
             }
         }
+        .onAppear {
+            guard scanOnOpen, !requestedScan, UIImagePickerController.isSourceTypeAvailable(.camera) else { return }
+            requestedScan = true
+            requestCamera()
+        }
         .alert("Camera Access Needed", isPresented: $cameraDenied) {
             Button("Open Settings") {
                 if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
@@ -71,6 +72,16 @@ struct RecipePhotosSection: View {
                 if let image { Task { await viewModel.uploadCameraPhoto(image) } }
             }
             .ignoresSafeArea()
+        }
+    }
+
+    private func requestCamera() {
+        Task {
+            if await AVCaptureDevice.requestAccess(for: .video) {
+                showingCamera = true
+            } else {
+                cameraDenied = true
+            }
         }
     }
 

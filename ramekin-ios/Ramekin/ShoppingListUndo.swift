@@ -1,8 +1,8 @@
 import CoreData
 import Foundation
 
-/// Deleted shopping items the list offers to bring back, as they were when
-/// deleted, so a row whose delete already synced can be shown again at once.
+/// A snapshot lets us restore a synced deletion or undo a checkbox change
+/// without overwriting edits to the other fields.
 struct ShoppingListUndo: Identifiable, Equatable {
     struct Item: Equatable {
         let id: UUID
@@ -37,4 +37,5 @@ struct ShoppingListUndo: Identifiable, Equatable {
     let id = UUID()
     let message: String
     let items: [Item]
+    var isCheckChange = false
 }

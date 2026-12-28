@@ -191,3 +191,23 @@
   background: var(--surface-2);
   border-radius: var(--radius-sm);
 }
+
+.recipe-sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: 12px;
+  margin-block: 1rem;
+}
+.recipe-sources .btn {
+  min-height: 64px;
+  font-size: 1rem;
+  justify-content: flex-start;
+  padding-left: 1.2rem;
+}
+.recipe-sources .btn:first-child {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.create-recipe-page .change-source {
+  margin-block: 0.5rem;
+}
