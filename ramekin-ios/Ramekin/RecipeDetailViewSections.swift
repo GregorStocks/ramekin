@@ -29,14 +29,14 @@ extension RecipeDetailView {
                     ingredientsSection(recipe.ingredients, derived: recipe.derivedMeasurements) {
                         proxy.scrollTo("instructions", anchor: .top)
                     }
-                    .id("ingredients")
+                    .recipeScrollAnchor("ingredients")
                     Divider()
                 }
 
                 instructionsSection(recipe.instructions, hasIngredients: !recipe.ingredients.isEmpty) {
                     proxy.scrollTo("ingredients", anchor: .top)
                 }
-                .id("instructions")
+                .recipeScrollAnchor("instructions")
 
                 // The sections after the steps are anchors too, so scrolling
                 // to them isn't restored as the last step.
@@ -292,6 +292,9 @@ extension RecipeDetailView {
                 .buttonStyle(.bordered)
                 .disabled(viewModel.parsedCustomScale == nil)
             }
+            // The presets may have scrolled out of view before the first
+            // ingredient reaches the top, especially on compact phones.
+            .recipeScrollAnchor("custom-scale")
 
             if !viewModel.customScaleInput.isEmpty && viewModel.parsedCustomScale == nil {
                 Text("Enter a number greater than 0 and at most \(RecipeScaleSupport.maximumScale.formatted()).")

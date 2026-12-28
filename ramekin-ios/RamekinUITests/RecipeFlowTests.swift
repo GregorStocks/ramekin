@@ -44,6 +44,13 @@ final class RecipeFlowTests: XCTestCase {
         app.launchEnvironment["RAMEKIN_UITEST_TOKEN"] = token
         app.launchEnvironment["RAMEKIN_UITEST_USERNAME"] = username
         app.launch()
+        // A previous test may have stopped on another tab or a detail screen.
+        // Only reset the starting screen here, never during a relaunch check.
+        let recipes = app.tabBars.buttons["Recipes"]
+        XCTAssertTrue(recipes.waitForExistence(timeout: slowSimulatorTimeout), file: file, line: line)
+        if !recipes.isSelected { recipes.tap() }
+        let back = app.navigationBars.buttons["Recipes"]
+        if back.exists { back.tap() }
         XCTAssertTrue(
             app.navigationBars["Recipes"].waitForExistence(timeout: slowSimulatorTimeout),
             "Launching with a session should open the recipe list",
