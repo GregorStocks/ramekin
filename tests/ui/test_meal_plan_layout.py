@@ -63,6 +63,9 @@ def test_narrow_week_is_a_day_list_scrolled_to_today(
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(f"{ui_url}/meal-plan")
 
+    expect(
+        page.get_by_role("heading", name="Meal Plan", exact=True)
+    ).to_be_in_viewport()
     today = page.locator(".meal-day.day-today")
     expect(page.locator(".meal-day").first).to_have_class(re.compile("day-today"))
     expect(today.locator(".meal-card")).to_contain_text(TITLE)

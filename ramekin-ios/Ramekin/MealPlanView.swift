@@ -45,6 +45,7 @@ struct MealPlanView: View {
         NavigationStack(path: $path) {
             weekCalendar
             .navigationTitle("Meal Plan")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("Today", action: goToToday)
