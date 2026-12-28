@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension RecipeDetailView {
-    func recipeContent(_ recipe: RecipeResponse) -> some View {
+    func recipeContent(_ recipe: RecipeResponse, proxy: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if !recipe.photoIds.isEmpty {
                 PhotoCarouselView(photoIds: recipe.photoIds)
@@ -26,11 +26,17 @@ extension RecipeDetailView {
                 Divider()
 
                 if !recipe.ingredients.isEmpty {
-                    ingredientsSection(recipe.ingredients, derived: recipe.derivedMeasurements)
+                    ingredientsSection(recipe.ingredients, derived: recipe.derivedMeasurements) {
+                        proxy.scrollTo("instructions", anchor: .top)
+                    }
+                    .recipeScrollAnchor("ingredients")
                     Divider()
                 }
 
-                instructionsSection(recipe.instructions)
+                instructionsSection(recipe.instructions, hasIngredients: !recipe.ingredients.isEmpty) {
+                    proxy.scrollTo("ingredients", anchor: .top)
+                }
+                .recipeScrollAnchor("instructions")
 
                 // The sections after the steps are anchors too, so scrolling
                 // to them isn't restored as the last step.
@@ -61,6 +67,29 @@ extension RecipeDetailView {
                 }
             }
             .padding()
+        }
+    }
+
+    private func recipeActions(_ recipe: RecipeResponse) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack { actionButtons(recipe) }.fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading) { actionButtons(recipe) }
+        }
+        .controlSize(.large)
+    }
+
+    @ViewBuilder private func actionButtons(_ recipe: RecipeResponse) -> some View {
+        Button("Cook") { cooking = true }
+            .buttonStyle(.borderedProminent)
+        Button("Plan") { viewModel.activeSheet = .addToMealPlan }
+            .buttonStyle(.bordered)
+            .accessibilityLabel("Add to Meal Plan")
+            .disabled(actionsDisabledForHistoricalVersion)
+        if !recipe.ingredients.isEmpty {
+            Button("Add to List") { viewModel.activeSheet = .addToShoppingList }
+                .buttonStyle(.bordered)
+                .accessibilityLabel("Add to Shopping List")
+                .disabled(actionsDisabledForHistoricalVersion)
         }
     }
 
@@ -95,6 +124,8 @@ extension RecipeDetailView {
                 .font(.title)
                 .fontWeight(.bold)
                 .accessibilityAddTraits(.isHeader)
+
+            recipeActions(recipe)
 
             if let description = recipe.description, !description.isEmpty {
                 Text(description)
@@ -167,7 +198,11 @@ extension RecipeDetailView {
         }
     }
 
-    func ingredientsSection(_ ingredients: [Ingredient], derived: [DerivedMeasurement]) -> some View {
+    func ingredientsSection(
+        _ ingredients: [Ingredient],
+        derived: [DerivedMeasurement],
+        jumpToSteps: @escaping () -> Void
+    ) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Text("Ingredients")
@@ -177,6 +212,9 @@ extension RecipeDetailView {
                 if viewModel.recipeScale != 1 {
                     scaleBadge
                 }
+                Spacer()
+                Button("Steps ↓", action: jumpToSteps)
+                    .frame(minHeight: 44)
             }
 
             scaleControls
@@ -254,6 +292,9 @@ extension RecipeDetailView {
                 .buttonStyle(.bordered)
                 .disabled(viewModel.parsedCustomScale == nil)
             }
+            // The presets may have scrolled out of view before the first
+            // ingredient reaches the top, especially on compact phones.
+            .recipeScrollAnchor("custom-scale")
 
             if !viewModel.customScaleInput.isEmpty && viewModel.parsedCustomScale == nil {
                 Text("Enter a number greater than 0 and at most \(RecipeScaleSupport.maximumScale.formatted()).")
@@ -295,12 +336,23 @@ extension RecipeDetailView {
         }
     }
 
-    func instructionsSection(_ instructions: String) -> some View {
+    func instructionsSection(
+        _ instructions: String,
+        hasIngredients: Bool,
+        jumpToIngredients: @escaping () -> Void
+    ) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Instructions")
-                .font(.title2)
-                .fontWeight(.bold)
-                .accessibilityAddTraits(.isHeader)
+            HStack {
+                Text("Instructions")
+                    .font(.title2)
+                    .fontWeight(.bold)
+                    .accessibilityAddTraits(.isHeader)
+                if hasIngredients {
+                    Spacer()
+                    Button("Ingredients ↑", action: jumpToIngredients)
+                        .frame(minHeight: 44)
+                }
+            }
 
             // One Text per line, which reads the same as one Text of them
             // all, so the scroll position can be restored to a step.

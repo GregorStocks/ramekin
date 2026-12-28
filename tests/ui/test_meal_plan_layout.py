@@ -1,5 +1,6 @@
 """Browser regressions for the meal plan's wide grid and narrow day list."""
 
+import re
 import uuid
 from datetime import date
 
@@ -63,6 +64,7 @@ def test_narrow_week_is_a_day_list_scrolled_to_today(
     page.goto(f"{ui_url}/meal-plan")
 
     today = page.locator(".meal-day.day-today")
+    expect(page.locator(".meal-day").first).to_have_class(re.compile("day-today"))
     expect(today.locator(".meal-card")).to_contain_text(TITLE)
     expect(today.locator(".day-header")).to_be_in_viewport()
 
@@ -97,3 +99,27 @@ def test_wide_week_labels_rows_once(signed_in_with_dinner_today: Page, ui_url: s
     )
     expect(page.locator(".meal-slot-label").first).to_be_hidden()
     expect(page.locator(".meal-day")).to_have_count(7)
+
+
+def test_picker_keeps_context_on_error(signed_in_with_dinner_today: Page, ui_url: str):
+    page = signed_in_with_dinner_today
+    page.set_viewport_size({"width": 390, "height": 700})
+    page.goto(f"{ui_url}/meal-plan")
+    page.locator(".meal-day").last.get_by_role("button", name="Add Dinner on ").click()
+    dialog = page.get_by_role("dialog")
+    search = dialog.get_by_placeholder("Search recipes...")
+    search.fill("noresultsxyz")
+    expect(dialog.get_by_text("No recipes found.")).to_be_visible()
+    search.fill(TITLE)
+    page.route(
+        "**/api/sync/meal-plans",
+        lambda route: route.fulfill(status=503, json={}),
+        times=1,
+    )
+    dialog.get_by_role("button", name=TITLE).click()
+    expect(dialog.get_by_role("alert")).to_be_in_viewport()
+    expect(search).to_have_value(TITLE)
+    dialog.get_by_role("button", name="Retry").click()
+    expect(dialog).not_to_be_visible()
+    expect(page.locator(".meal-day").last.locator(".meal-card")).to_contain_text(TITLE)
+    expect(page.locator(".week-nav")).to_be_in_viewport()

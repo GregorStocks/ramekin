@@ -6,6 +6,7 @@ import {
   For,
   Show,
 } from "solid-js";
+import Modal from "../components/Modal";
 import { A } from "@solidjs/router";
 import { useAuth } from "../context/AuthContext";
 import { extractApiError } from "../utils/recipeFormHelpers";
@@ -19,13 +20,13 @@ import {
 } from "../utils/shoppingListSyncCache";
 import type { ShoppingListOp, SyncShoppingListItem } from "ramekin-client";
 
-/** How long the toast offers to undo a delete. */
+/** How long the toast offers to undo a change. */
 const UNDO_TOAST_MS = 8000;
 
-/** A delete the toast offers to undo. */
+/** A change the toast offers to undo. */
 interface Undoable {
   message: string;
-  ids: string[];
+  ops: ShoppingListOp[];
 }
 
 export default function ShoppingListPage() {
@@ -48,11 +49,12 @@ export default function ShoppingListPage() {
   onCleanup(() => clearTimeout(addedTimer));
   const [adding, setAdding] = createSignal(false);
   const [clearingChecked, setClearingChecked] = createSignal(false);
-  // Items whose category change is in flight; each row's select stays
-  // disabled until its own change settles.
-  const [updatingCategoryIds, setUpdatingCategoryIds] = createSignal<
-    ReadonlySet<string>
-  >(new Set());
+  const [editing, setEditing] = createSignal<SyncShoppingListItem>();
+  const [saving, setSaving] = createSignal(false);
+  const [editError, setEditError] = createSignal("");
+  const [failedAdd, setFailedAdd] = createSignal(false);
+  // Retrying an ambiguous network failure must reuse the same create ID.
+  let pendingAdd: { name: string; amount: string; id: string } | undefined;
 
   const hasCheckedItems = () => items().some((item) => item.isChecked);
 
@@ -112,6 +114,7 @@ export default function ShoppingListPage() {
     action: () => Promise<void>,
   ): Promise<boolean> => {
     setActionError(null);
+    setFailedAdd(false);
     try {
       await action();
       return true;
@@ -124,9 +127,10 @@ export default function ShoppingListPage() {
   let undoTimer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(undoTimer));
 
-  const offerUndo = (message: string, ids: string[]) => {
+  const offerUndo = (message: string, ops: ShoppingListOp[]) => {
     clearTimeout(undoTimer);
-    setUndoable({ message, ids });
+    setAddedItem("");
+    setUndoable({ message, ops });
     undoTimer = setTimeout(() => setUndoable(null), UNDO_TOAST_MS);
   };
 
@@ -184,21 +188,28 @@ export default function ShoppingListPage() {
 
     setAddedItem("");
     clearTimeout(addedTimer);
+    const amount = newItemAmount().trim();
+    if (pendingAdd?.name !== name || pendingAdd.amount !== amount)
+      pendingAdd = { name, amount, id: crypto.randomUUID() };
+    const id = pendingAdd.id;
     setAdding(true);
     try {
-      await runAction("Failed to add item", async () => {
+      const ok = await runAction("Failed to add item", async () => {
         await sync([
           {
             op: "create",
-            id: crypto.randomUUID(),
-            fields: { item: name, amount: newItemAmount().trim() || undefined },
+            id,
+            fields: { item: name, amount: amount || undefined },
           },
         ]);
+        pendingAdd = undefined;
         setNewItemName("");
         setNewItemAmount("");
+        dismissUndo();
         setAddedItem(name);
         addedTimer = setTimeout(() => setAddedItem(""), 2000);
       });
+      setFailedAdd(!ok);
     } finally {
       setAdding(false);
       if (document.activeElement === document.body) {
@@ -222,37 +233,45 @@ export default function ShoppingListPage() {
     );
     // The row didn't change, so Solid won't reset the box itself.
     if (!ok) checkbox.checked = item.isChecked;
+    else
+      offerUndo(`${isChecked ? "Checked" : "Unchecked"} ${item.item}`, [
+        { op: "update", id: item.id, fields: { isChecked: !isChecked } },
+      ]);
   };
 
-  const handleCategoryChange = async (
+  const saveItem = async (
     item: SyncShoppingListItem,
-    categoryOverride: string | null,
+    form: HTMLFormElement,
   ) => {
-    setUpdatingCategoryIds((prev) => new Set(prev).add(item.id));
+    if (saving()) return;
+    const data = new FormData(form);
+    const fields: NonNullable<ShoppingListOp["fields"]> = {};
+    for (const key of ["item", "amount", "note", "categoryOverride"] as const) {
+      const value = String(data.get(key) ?? "").trim();
+      if (key === "item" && !value) {
+        setEditError("Enter an item name.");
+        return;
+      }
+      if (value !== (item[key] ?? "")) fields[key] = value;
+    }
+    setSaving(true);
     try {
-      // "" clears the override.
-      await runAction("Failed to update category", () =>
-        sync([
-          {
-            op: "update",
-            id: item.id,
-            fields: { categoryOverride: categoryOverride ?? "" },
-          },
-        ]),
+      if (Object.keys(fields).length)
+        await sync([{ op: "update", id: item.id, fields }]);
+      setEditing(undefined);
+    } catch (error) {
+      setEditError(
+        await extractApiError(error, "Could not save this item. Try again."),
       );
     } finally {
-      setUpdatingCategoryIds((prev) => {
-        const next = new Set(prev);
-        next.delete(item.id);
-        return next;
-      });
+      setSaving(false);
     }
   };
 
   const handleDelete = (item: SyncShoppingListItem) =>
     runAction("Failed to delete item", async () => {
       await sync([{ op: "delete", id: item.id }]);
-      offerUndo(`Deleted ${item.item}`, [item.id]);
+      offerUndo(`Deleted ${item.item}`, [{ op: "restore", id: item.id }]);
     });
 
   // Deletes only the checked items on screen, so an item checked on another
@@ -268,7 +287,7 @@ export default function ShoppingListPage() {
         await sync(ids.map((id): ShoppingListOp => ({ op: "delete", id })));
         offerUndo(
           ids.length === 1 ? "Cleared 1 item" : `Cleared ${ids.length} items`,
-          ids,
+          ids.map((id) => ({ op: "restore", id })),
         );
       });
     } finally {
@@ -276,11 +295,18 @@ export default function ShoppingListPage() {
     }
   };
 
-  const handleUndo = (ids: string[]) =>
-    runAction("Failed to undo", async () => {
-      dismissUndo();
-      await sync(ids.map((id): ShoppingListOp => ({ op: "restore", id })));
-    });
+  const [undoing, setUndoing] = createSignal(false);
+  const handleUndo = async (pending: Undoable) => {
+    if (undoing()) return;
+    clearTimeout(undoTimer);
+    setUndoing(true);
+    const ok = await runAction("Failed to undo", () => sync(pending.ops));
+    setUndoing(false);
+    if (undoable() === pending) {
+      if (ok) dismissUndo();
+      else offerUndo(pending.message, pending.ops);
+    }
+  };
 
   const renderItem = (item: SyncShoppingListItem) => (
     <li class="shopping-item" classList={{ checked: item.isChecked }}>
@@ -314,24 +340,16 @@ export default function ShoppingListPage() {
         </span>
       </Show>
       <span class="shopping-item-actions">
-        {/* An icon that opens the native aisle menu; the select sits
-            invisibly on top of it. */}
-        <span class="shopping-category-picker" title="Move to another aisle">
-          <select
-            class="shopping-category-select"
-            aria-label={`Aisle for ${item.item}`}
-            value={item.categoryOverride ?? ""}
-            disabled={updatingCategoryIds().has(item.id)}
-            onChange={(e) =>
-              handleCategoryChange(item, e.currentTarget.value || null)
-            }
-          >
-            <option value="">Auto</option>
-            <For each={categoryOrder()}>
-              {(category) => <option value={category}>{category}</option>}
-            </For>
-          </select>
-        </span>
+        <button
+          class="shopping-item-edit"
+          aria-label={`Edit ${item.item}`}
+          onClick={() => {
+            setEditError("");
+            setEditing(item);
+          }}
+        >
+          Edit
+        </button>
         <button
           class="shopping-item-delete"
           onClick={() => handleDelete(item)}
@@ -377,44 +395,58 @@ export default function ShoppingListPage() {
         </div>
       </div>
 
-      <form
-        class="shopping-add-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          handleAddItem();
-        }}
-      >
-        <input
-          type="text"
-          ref={itemInput}
-          aria-label="Item name"
-          class="shopping-add-input"
-          placeholder="Add an item..."
-          value={newItemName()}
-          onInput={(e) => setNewItemName(e.currentTarget.value)}
-          disabled={adding()}
-        />
-        <input
-          type="text"
-          aria-label="Amount (optional)"
-          class="shopping-add-amount"
-          placeholder="Amount"
-          value={newItemAmount()}
-          onInput={(e) => setNewItemAmount(e.currentTarget.value)}
-          disabled={adding()}
-        />
-        <button
-          type="submit"
-          class="btn btn-primary btn-small"
-          disabled={adding() || !newItemName().trim()}
+      <div class="shopping-entry">
+        <form
+          class="shopping-add-form"
+          onInput={() => {
+            if (failedAdd()) {
+              setFailedAdd(false);
+              setActionError(null);
+            }
+          }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleAddItem();
+          }}
         >
-          {adding() ? "Adding..." : "Add"}
-        </button>
-      </form>
+          <input
+            type="text"
+            ref={itemInput}
+            aria-label="Item name"
+            class="shopping-add-input"
+            placeholder="Add an item..."
+            value={newItemName()}
+            onInput={(e) => setNewItemName(e.currentTarget.value)}
+            disabled={adding()}
+          />
+          <input
+            type="text"
+            aria-label="Amount (optional)"
+            class="shopping-add-amount"
+            placeholder="Amount"
+            value={newItemAmount()}
+            onInput={(e) => setNewItemAmount(e.currentTarget.value)}
+            disabled={adding()}
+          />
+          <button
+            type="submit"
+            class="btn btn-primary btn-small"
+            disabled={adding() || !newItemName().trim()}
+          >
+            {adding()
+              ? "Adding..."
+              : failedAdd() && actionError()
+                ? "Retry"
+                : "Add"}
+          </button>
+        </form>
 
-      <Show when={pageError()}>
-        <div class="error-message">{pageError()}</div>
-      </Show>
+        <Show when={pageError()}>
+          <div role="alert" class="error-message">
+            {actionError() ?? pageError()}
+          </div>
+        </Show>
+      </div>
 
       <Show when={loading()}>
         <p class="loading-text">Loading shopping list...</p>
@@ -466,9 +498,77 @@ export default function ShoppingListPage() {
         </div>
       </Show>
 
-      <Show when={addedItem() && !undoable()}>
+      <Show when={editing()} keyed>
+        {(item) => (
+          <Modal
+            isOpen={() => true}
+            title="Edit item"
+            onClose={() => {
+              if (!saving()) setEditing(undefined);
+            }}
+          >
+            <form
+              class="shopping-editor"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void saveItem(item, e.currentTarget);
+              }}
+            >
+              <label>
+                Item name
+                <input name="item" required value={item.item} />
+              </label>
+              <label>
+                Amount
+                <input name="amount" value={item.amount ?? ""} />
+              </label>
+              <label>
+                Note
+                <input name="note" value={item.note ?? ""} />
+              </label>
+              <label>
+                Aisle
+                <select name="categoryOverride">
+                  <option value="">Auto</option>
+                  <For each={categoryOrder()}>
+                    {(category) => (
+                      <option
+                        selected={item.categoryOverride === category}
+                        value={category}
+                      >
+                        {category}
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </label>
+              <Show when={editError()}>
+                <div role="alert">{editError()}</div>
+              </Show>
+              <div class="modal-actions">
+                <button
+                  type="button"
+                  class="btn"
+                  disabled={saving()}
+                  onClick={() => setEditing(undefined)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  class="btn btn-primary"
+                  disabled={saving()}
+                >
+                  Save
+                </button>
+              </div>
+            </form>
+          </Modal>
+        )}
+      </Show>
+      <Show when={addedItem()}>
         <div class="shopping-undo-toast" role="status">
-          Added {addedItem()}
+          <span>Added {addedItem()}</span>
         </div>
       </Show>
       <Show when={undoable()}>
@@ -477,7 +577,8 @@ export default function ShoppingListPage() {
             <span>{pending().message}</span>
             <button
               class="shopping-undo-button"
-              onClick={() => handleUndo(pending().ids)}
+              disabled={undoing()}
+              onClick={() => handleUndo(pending())}
             >
               Undo
             </button>

@@ -136,15 +136,16 @@ extension ShoppingListStore {
         return true
     }
 
+    @discardableResult
     func addItemsFromRecipe(
         ingredients: [(name: String, amount: String?)],
         recipeId: UUID,
         recipeTitle: String
-    ) throws {
+    ) throws -> Set<UUID> {
         guard let activeAccountKey else {
             throw ShoppingListError.noActiveAccount
         }
-        try ShoppingListMutationSupport.addItemsFromRecipe(
+        let ids = try ShoppingListMutationSupport.addItemsFromRecipe(
             ingredients: ingredients,
             recipe: (id: recipeId, title: recipeTitle),
             accountKey: activeAccountKey,
@@ -153,16 +154,29 @@ extension ShoppingListStore {
         )
         fetchItems()
         triggerSync()
+        return ids
     }
 
-    func toggleChecked(_ item: ShoppingItem) {
-        guard isActiveAccountItem(item) else { return }
-        item.isChecked.toggle()
-        item.markUpdated(["is_checked"])
+    func undoRecipeAddition(_ ids: Set<UUID>) {
+        for row in items where row.id.map(ids.contains) == true {
+            row.markDeleted()
+        }
         saveAndSync()
     }
 
-    func updateItem(_ item: ShoppingItem, name: String? = nil, amount: String? = nil, note: String? = nil) {
+    @discardableResult
+    func toggleChecked(_ item: ShoppingItem) -> ShoppingListUndo? {
+        guard isActiveAccountItem(item) else { return nil }
+        let before = ShoppingListUndo.Item(item)
+        item.isChecked.toggle()
+        item.markUpdated(["is_checked"])
+        saveAndSync()
+        let verb = before.isChecked ? "Unchecked" : "Checked"
+        return ShoppingListUndo(message: "\(verb) \(before.item ?? "item")", items: [before], isCheckChange: true)
+    }
+
+    func updateItem(_ item: ShoppingItem, name: String? = nil, amount: String? = nil, note: String? = nil,
+                    aisle: String? = nil) {
         guard isActiveAccountItem(item) else { return }
         var fields: Set<String> = []
         if let name = name {
@@ -176,6 +190,10 @@ extension ShoppingListStore {
         if let note = note {
             item.note = note
             fields.insert("note")
+        }
+        if let aisle {
+            ShoppingListMutationSupport.updateCategoryOverride(item, categoryOverride: aisle.isEmpty ? nil : aisle)
+            fields.insert("category_override")
         }
         guard !fields.isEmpty else { return }
         item.markUpdated(fields)
@@ -217,10 +235,16 @@ extension ShoppingListStore {
 
     // MARK: - Undo
 
-    /// Bring back the items `undo` deleted, through a restore op each: the
-    /// cached row if its delete is still pending, else a new one.
     func restore(_ undo: ShoppingListUndo) {
         guard let activeAccountKey else { return }
+        if undo.isCheckChange {
+            if let before = undo.items.first, let row = items.first(where: { $0.id == before.id }),
+               row.isChecked != before.isChecked {
+                toggleChecked(row)
+            }
+            return
+        }
+        // A synced deletion may already have removed the cached row.
         let context = coreDataStack.viewContext
         for snapshot in undo.items {
             let row = (try? context.fetch(ShoppingItem.fetchById(snapshot.id, accountKey: activeAccountKey)))?.first

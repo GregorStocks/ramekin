@@ -337,7 +337,7 @@ struct RecipesTab: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            RecipeListView()
+            RecipeListView { path.append(.recipe($0)) }
                 .navigationDestination(for: NavigationDestination.self) { destination in
                     switch destination {
                     case .recipe(let id):

@@ -13,6 +13,7 @@ import type { RecipeResponse, ShoppingListOp } from "ramekin-client";
 interface AddToShoppingListModalProps {
   isOpen: () => boolean;
   onClose: () => void;
+  onAdded: (ids: string[]) => void;
   recipe: RecipeResponse;
   scale?: () => number;
 }
@@ -26,16 +27,25 @@ export default function AddToShoppingListModal(
     new Set(),
   );
   // How many items the last submission added, for the confirmation.
-  const [addedCount, setAddedCount] = createSignal(0);
+  const [addedIds, setAddedIds] = createSignal<string[]>([]);
+  const addedCount = () => addedIds().length;
 
   const scale = () => props.scale?.() ?? 1;
   const ingredients = () => props.recipe.ingredients ?? [];
 
+  // If the response was lost after a write, retry the same ingredient IDs.
+  let ingredientIds: string[] = [];
   const flow = createSubmitFlow({
     isOpen: props.isOpen,
-    onClose: props.onClose,
+    onClose: () => {
+      if (flow.confirmed()) props.onAdded(addedIds());
+      props.onClose();
+    },
     // Select every ingredient on each open.
-    onOpen: () => setSelectedIndices(new Set(ingredients().map((_, i) => i))),
+    onOpen: () => {
+      ingredientIds = ingredients().map(() => crypto.randomUUID());
+      setSelectedIndices(new Set(ingredients().map((_, i) => i)));
+    },
   });
 
   const allSelected = () => selectedIndices().size === ingredients().length;
@@ -66,17 +76,17 @@ export default function AddToShoppingListModal(
 
     return flow.submit("Failed to add items to shopping list", async () => {
       const ops = ingredients()
-        .filter((_, i) => selected.has(i))
-        .map((ing): ShoppingListOp => ({
+        .map((ing, i): ShoppingListOp => ({
           op: "create",
-          id: crypto.randomUUID(),
+          id: ingredientIds[i],
           fields: {
             item: ing.item,
             amount: formatIngredientAmount(ing, scale()),
             sourceRecipeId: props.recipe.id,
             sourceRecipeTitle: props.recipe.title,
           },
-        }));
+        }))
+        .filter((_, i) => selected.has(i));
 
       await syncShoppingList(
         getSyncApi(),
@@ -85,7 +95,7 @@ export default function AddToShoppingListModal(
         ops,
         (context, err) => logger.warn("Shopping", `${context}: ${String(err)}`),
       );
-      setAddedCount(ops.length);
+      setAddedIds(ops.map((op) => op.id));
       return null;
     });
   };

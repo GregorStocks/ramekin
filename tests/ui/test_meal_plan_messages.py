@@ -77,7 +77,7 @@ def test_adding_a_duplicate_meal_says_so(planned_page: PlannedPage):
     dialog = page.get_by_role("dialog", name=re.compile(r"^Add Dinner - "))
     dialog.get_by_role("button", name=TITLE, exact=True).click()
 
-    expect(dialog).not_to_be_visible()
+    expect(dialog).to_be_visible()
     alert = page.get_by_role("alert")
     expect(alert).to_have_text(
         "This recipe is already scheduled for dinner on this date"
@@ -85,6 +85,8 @@ def test_adding_a_duplicate_meal_says_so(planned_page: PlannedPage):
     # Still there once the week has reloaded.
     expect(slot.locator(".meal-card")).to_have_count(1)
     expect(alert).to_be_visible()
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).not_to_be_visible()
 
 
 def test_editing_a_meal_removed_elsewhere_says_so(planned_page: PlannedPage):

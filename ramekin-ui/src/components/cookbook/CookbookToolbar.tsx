@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js";
+import { For, Show, onCleanup, onMount } from "solid-js";
 import type { Accessor, Setter } from "solid-js";
 
 import type { SortOption } from "../../pages/cookbook/query";
@@ -23,6 +23,22 @@ interface CookbookToolbarProps {
 }
 
 export default function CookbookToolbar(props: CookbookToolbarProps) {
+  let menu!: HTMLDetailsElement;
+  const dismissOutside = (event: Event) => {
+    if (!menu.contains(event.target as Node)) menu.open = false;
+  };
+  onMount(() => {
+    document.addEventListener("pointerdown", dismissOutside);
+    document.addEventListener("focusin", dismissOutside);
+  });
+  onCleanup(() => {
+    document.removeEventListener("pointerdown", dismissOutside);
+    document.removeEventListener("focusin", dismissOutside);
+  });
+  const closeMenu = () => {
+    menu.open = false;
+    menu.querySelector("summary")?.focus();
+  };
   return (
     <div class="cookbook-utility-bar">
       <form class="search-bar" onSubmit={props.handleSearch}>
@@ -85,41 +101,60 @@ export default function CookbookToolbar(props: CookbookToolbarProps) {
         <option value="calories_high">Most calories</option>
         <option value="random">Random order</option>
       </select>
-      <button
-        type="button"
-        class="filter-button"
-        onClick={props.goToRandomRecipe}
-        disabled={props.total() === 0}
+      <details
+        ref={menu}
+        class="cookbook-options"
+        onKeyDown={(e) => {
+          if (e.key === "Escape") closeMenu();
+        }}
       >
-        Random
-      </button>
-      <button
-        type="button"
-        class="filter-button"
-        onClick={props.toggleBulkMode}
-        classList={{ active: props.bulkMode() }}
-      >
-        {props.bulkMode() ? "Done" : "Select"}
-      </button>
-      <div class="density-toggle" role="group" aria-label="Recipe density">
-        <For each={["card", "compact", "list"] as const}>
-          {(mode) => (
-            <button
-              type="button"
-              class="density-toggle-button"
-              classList={{ active: props.density() === mode }}
-              aria-pressed={props.density() === mode}
-              onClick={() => props.setDensity(mode)}
-            >
-              {mode === "card"
-                ? "Cards"
-                : mode === "compact"
-                  ? "Compact"
-                  : "List"}
-            </button>
-          )}
-        </For>
-      </div>
+        <summary class="filter-button">
+          {props.bulkMode() ? "Selecting" : "View"}
+        </summary>
+        <div
+          class="cookbook-options-panel"
+          onClick={(e) => {
+            if (e.target instanceof Element && e.target.closest("button"))
+              closeMenu();
+          }}
+        >
+          <button
+            type="button"
+            class="filter-button"
+            onClick={props.goToRandomRecipe}
+            disabled={props.total() === 0}
+          >
+            Random
+          </button>
+          <button
+            type="button"
+            class="filter-button"
+            onClick={props.toggleBulkMode}
+            classList={{ active: props.bulkMode() }}
+          >
+            {props.bulkMode() ? "Done" : "Select"}
+          </button>
+          <div class="density-toggle" role="group" aria-label="Recipe density">
+            <For each={["card", "compact", "list"] as const}>
+              {(mode) => (
+                <button
+                  type="button"
+                  class="density-toggle-button"
+                  classList={{ active: props.density() === mode }}
+                  aria-pressed={props.density() === mode}
+                  onClick={() => props.setDensity(mode)}
+                >
+                  {mode === "card"
+                    ? "Cards"
+                    : mode === "compact"
+                      ? "Compact"
+                      : "List"}
+                </button>
+              )}
+            </For>
+          </div>
+        </div>
+      </details>
     </div>
   );
 }

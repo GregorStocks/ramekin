@@ -19,19 +19,21 @@ enum ShoppingListMutationSupport {
         item.markUpdated(["category_override"])
     }
 
+    @discardableResult
     static func addItemsFromRecipe(
         ingredients: [(name: String, amount: String?)],
         recipe: (id: UUID, title: String),
         accountKey: String,
         context: NSManagedObjectContext,
         save: () throws -> Void
-    ) throws {
+    ) throws -> Set<UUID> {
         do {
+            var ids: Set<UUID> = []
             let currentItems = try context.fetch(ShoppingItem.fetchActiveItems(accountKey: accountKey))
             var maxSort = currentItems.map(\.sortOrder).max() ?? -1
             for ingredient in ingredients {
                 maxSort += 1
-                _ = ShoppingItem.create(
+                let row = ShoppingItem.create(
                     in: context,
                     accountKey: accountKey,
                     item: ingredient.name,
@@ -40,9 +42,11 @@ enum ShoppingListMutationSupport {
                     sourceRecipeTitle: recipe.title,
                     sortOrder: maxSort
                 )
+                if let id = row.id { ids.insert(id) }
             }
 
             try save()
+            return ids
         } catch {
             context.rollback()
             throw ShoppingListStoreError.saveFailed(underlying: error)

@@ -7,6 +7,8 @@ struct RecipeDetailView: View {
     @Environment(\.recipeFormDraftMemory) var draftMemory
     @StateObject var viewModel: RecipeDetailViewModel
     @FocusState var customScaleFocused: Bool
+    @State var cooking = false
+    @State private var addedItems: Set<UUID> = []
     /// The edit form, and unsaved edits from before the app was terminated
     /// offered for resuming.
     @State var editFlow = RecipeFormDraftFlow.closed
@@ -42,7 +44,7 @@ struct RecipeDetailView: View {
                 } else if let error = viewModel.loadError, viewModel.recipe == nil {
                     errorView(message: error)
                 } else if let recipe = viewModel.recipe {
-                    recipeContent(recipe)
+                    recipeContent(recipe, proxy: proxy)
                 }
             }
             .coordinateSpace(name: RecipeScrollAnchor.coordinateSpace)
@@ -58,17 +60,14 @@ struct RecipeDetailView: View {
         .toolbar {
             if let recipe = viewModel.recipe {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Edit") {
-                        // A fresh edit replaces the one offered for resuming.
-                        editFlow.openFresh()
-                        viewModel.activeSheet = .edit
-                    }
-                    .fontWeight(.semibold)
-                    .disabled(actionsDisabledForHistoricalVersion)
-                    .accessibilityLabel("Edit Recipe")
-                }
-                ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
+                        Button {
+                            editFlow.openFresh()
+                            viewModel.activeSheet = .edit
+                        } label: {
+                            Label("Edit Recipe", systemImage: "pencil")
+                        }
+                        .disabled(actionsDisabledForHistoricalVersion)
                         Button {
                             viewModel.activeSheet = .reNormalize
                         } label: {
@@ -90,22 +89,6 @@ struct RecipeDetailView: View {
                         }
                         .disabled(actionsDisabledForHistoricalVersion)
 
-                        Button {
-                            viewModel.activeSheet = .addToMealPlan
-                        } label: {
-                            Label("Add to Meal Plan", systemImage: "calendar.badge.plus")
-                        }
-                        .disabled(actionsDisabledForHistoricalVersion)
-
-                        if !recipe.ingredients.isEmpty {
-                            Button {
-                                viewModel.activeSheet = .addToShoppingList
-                            } label: {
-                                Label("Add to Shopping List", systemImage: "cart.badge.plus")
-                            }
-                            .disabled(actionsDisabledForHistoricalVersion)
-                        }
-
                         exportMenu(for: recipe)
                             .disabled(actionsDisabledForHistoricalVersion)
                         Divider()
@@ -119,6 +102,29 @@ struct RecipeDetailView: View {
                         Image(systemName: "ellipsis.circle")
                     }
                     .accessibilityLabel("More recipe actions")
+                }
+            }
+        }
+        .fullScreenCover(isPresented: $cooking) {
+            if let recipe = viewModel.recipe {
+                CookingView(recipe: recipe, scale: viewModel.recipeScale)
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if !addedItems.isEmpty && viewModel.activeSheet == nil {
+                HStack {
+                    Text("Added \(addedItems.count) to shopping list")
+                    Button("Undo") {
+                        ShoppingListStore.shared.undoRecipeAddition(addedItems)
+                        addedItems = []
+                    }
+                    .frame(minHeight: 44)
+                }
+                .padding(.horizontal)
+                .background(.regularMaterial, in: Capsule())
+                .task(id: addedItems) {
+                    try? await Task.sleep(nanoseconds: 8_000_000_000)
+                    if !Task.isCancelled { addedItems = [] }
                 }
             }
         }
@@ -197,7 +203,8 @@ struct RecipeDetailView: View {
                 AddToShoppingListSheet(
                     recipe: recipe,
                     scale: viewModel.recipeScale,
-                    isPresented: isPresented(sheet)
+                    isPresented: isPresented(sheet),
+                    onAdded: { addedItems = $0 }
                 )
             }
         case .addToMealPlan:
@@ -220,9 +227,11 @@ struct RecipeDetailView: View {
             }
         case .edit:
             NavigationStack {
-                RecipeFormView(mode: .edit(recipeId: recipeId), resuming: editFlow.resumingDraft) {
-                    Task { await viewModel.loadRecipe() }
-                }
+                RecipeFormView(
+                    mode: .edit(recipeId: recipeId),
+                    resuming: editFlow.resumingDraft,
+                    onSaved: { Task { await viewModel.loadRecipe() } }
+                )
             }
         case .compare:
             RecipeVersionCompareSheet(

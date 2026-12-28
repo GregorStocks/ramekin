@@ -396,6 +396,7 @@ def test_cookbook_density_toggle_persists(logged_in_page: Page):
     grid = logged_in_page.locator(".recipe-grid")
     expect(grid).to_have_attribute("data-density", "card")
 
+    logged_in_page.locator(".cookbook-options summary").click()
     logged_in_page.get_by_role("button", name="Compact").click()
     expect(grid).to_have_attribute("data-density", "compact")
 
@@ -405,6 +406,7 @@ def test_cookbook_density_toggle_persists(logged_in_page: Page):
         "data-density", "compact"
     )
 
+    logged_in_page.locator(".cookbook-options summary").click()
     logged_in_page.get_by_role("button", name="Cards").click()
     expect(logged_in_page.locator(".recipe-grid")).to_have_attribute(
         "data-density", "card"
@@ -553,3 +555,30 @@ def test_cookbook_grouped_tag_filter(page: Page, ui_url: str, api_url: str):
     popover.locator(".filter-chip", has_text="chicken").click()
     expect(page.get_by_text("Chicken dish")).to_be_visible()
     expect(page.locator(".recipe-card h3", has_text="Morning oats")).to_have_count(0)
+
+
+def test_search_replaces_per_letter_history(logged_in_page: Page):
+    page = logged_in_page
+    length = page.evaluate("history.length")
+    page.get_by_placeholder("Search recipes...").press_sequentially("chicken soup")
+    expect(page).to_have_url(re.compile(r"q=chicken\+soup"))
+    assert page.evaluate("history.length") == length
+
+
+def test_back_restores_scrolled_cookbook(logged_in_page: Page):
+    page = logged_in_page
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.get_by_placeholder("Search recipes...").fill("chicken")
+    expect(page).to_have_url(re.compile(r"q=chicken"))
+    cards = page.locator(".recipe-card")
+    cards.nth(19).scroll_into_view_if_needed()
+    chosen = cards.nth(22)
+    chosen.scroll_into_view_if_needed()
+    before = page.evaluate("scrollY")
+    assert before > 2000
+    chosen.click()
+    page.locator(".view-recipe-page h2").wait_for()
+    page.go_back()
+    expect(page.get_by_placeholder("Search recipes...")).to_have_value("chicken")
+    expect(chosen).to_be_in_viewport()
+    page.wait_for_function("y => Math.abs(scrollY - y) < 5", arg=before)

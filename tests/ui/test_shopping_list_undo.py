@@ -115,3 +115,40 @@ def test_add_stays_available_when_scrolled_down(page: Page, ui_url: str, api_url
     expect(amount).to_have_value("")
     expect(shopping_row(page, "lemons")).to_contain_text("3")
     assert page.evaluate("window.scrollY") > 0
+
+
+def test_check_can_be_undone_without_finding_the_row(
+    page: Page, ui_url: str, api_url: str
+):
+    sign_up_and_log_in(page, ui_url, api_url)
+    add_items(page, ui_url, "milk", "tea")
+    shopping_row(page, "tea").locator(".shopping-checkbox").check()
+    toast = page.locator(".shopping-undo-toast")
+    expect(toast).to_contain_text("Checked tea")
+    toast.get_by_role("button", name="Undo").click()
+    expect(shopping_row(page, "tea").locator(".shopping-checkbox")).not_to_be_checked()
+
+
+def test_scrolled_failure_and_retry(page: Page, ui_url: str, api_url: str):
+    sign_up_and_log_in(page, ui_url, api_url)
+    page.set_viewport_size({"width": 390, "height": 520})
+    add_items(page, ui_url, *(f"item {index}" for index in range(18)))
+    page.evaluate("scrollTo(0,document.body.scrollHeight)")
+    ids = []
+
+    def fail_once(route):
+        ids.append(route.request.post_data_json["ops"][0]["id"])
+        if len(ids) == 1:
+            route.fulfill(status=503, json={})
+        else:
+            route.continue_()
+
+    page.route("**/api/sync/shopping-list", fail_once)
+    field = page.get_by_role("textbox", name="Item name")
+    field.fill("garlic")
+    field.press("Enter")
+    expect(page.get_by_role("alert")).to_be_in_viewport()
+    expect(field).to_have_value("garlic")
+    page.get_by_role("button", name="Retry").click()
+    expect(shopping_row(page, "garlic")).to_be_visible()
+    assert len(ids) == 2 and ids[0] == ids[1]

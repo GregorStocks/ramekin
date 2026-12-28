@@ -3,38 +3,6 @@ import Foundation
 import PhotosUI
 import SwiftUI
 
-struct RecipeFormViewAPIClient {
-    var updateRecipe: (_ id: UUID, _ request: UpdateRecipeRequest) async throws -> Void
-    var getRecipe: (_ id: UUID) async throws -> RecipeResponse
-    var syncTags: (_ cursor: Int64?) async throws -> SyncTagsResponse
-    var uploadPhoto: (_ fileURL: URL) async throws -> UploadPhotoResponse
-    /// Starts a text import job; returns its id.
-    var importFromText: (_ text: String) async throws -> UUID = {
-        try await ImportAPI.importFromText(importFromTextRequest: ImportFromTextRequest(text: $0)).jobId
-    }
-    var importFromPhotos: (_ photoIds: [UUID]) async throws -> UUID = {
-        try await ImportAPI.importFromPhotos(importFromPhotosRequest: ImportFromPhotosRequest(photoIds: $0)).jobId
-    }
-    var getScrape: (_ id: UUID) async throws -> ScrapeJobResponse = {
-        try await ScrapeAPI.getScrape(id: $0)
-    }
-
-    static let live = RecipeFormViewAPIClient(
-        updateRecipe: {
-            try await RecipesAPI.updateRecipe(id: $0, updateRecipeRequest: $1)
-        },
-        getRecipe: {
-            try await RecipesAPI.getRecipe(id: $0)
-        },
-        syncTags: {
-            try await SyncAPI.syncTags(cursor: $0)
-        },
-        uploadPhoto: {
-            try await PhotosAPI.upload(file: $0)
-        }
-    )
-}
-
 /// Where an edit form is in loading the recipe it edits. The form is only
 /// shown, and so only editable, once the recipe has loaded.
 enum RecipeFormLoadState: Equatable {
@@ -62,6 +30,7 @@ final class RecipeFormViewModel: ObservableObject {
     @Published var selectedPhotoItems: [PhotosPickerItem] = []
     @Published var isUploadingPhoto = false
     @Published var recipeText = ""
+    @Published var recipeURL = ""
     @Published var isImporting = false
     /// The import job, once the server has accepted the text or pages.
     @Published private(set) var importJobId: UUID?
@@ -97,6 +66,7 @@ final class RecipeFormViewModel: ObservableObject {
         savedFormData = initialFormData
         if let resumed {
             recipeText = resumed.recipeText
+            recipeURL = resumed.recipeURL ?? ""
             if let jobId = resumed.lostImportJobId {
                 importJobId = jobId
                 lostTrackOfImport = true
@@ -119,7 +89,9 @@ extension RecipeFormViewModel {
         return switch mode {
         case .create:
             (importJobId == nil || lostTrackOfImport)
-                && (!recipeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !formData.photoIds.isEmpty)
+                && (!recipeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    || !recipeURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    || !formData.photoIds.isEmpty)
         case .edit:
             formData != savedFormData
         }
@@ -133,6 +105,7 @@ extension RecipeFormViewModel {
             mode: mode,
             form: formData,
             recipeText: recipeText,
+            recipeURL: recipeURL.isEmpty ? nil : recipeURL,
             lostImportJobId: lostTrackOfImport ? importJobId : nil
         )
     }
@@ -162,6 +135,12 @@ extension RecipeFormViewModel {
     var canImport: Bool {
         guard !isImporting, !isUploadingPhoto, importedRecipeId == nil else { return false }
         if importJobId != nil { return lostTrackOfImport }
+        if !recipeURL.isEmpty {
+            guard let url = URL(string: recipeURL.trimmingCharacters(in: .whitespacesAndNewlines)),
+                  let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+                  url.host != nil else { return false }
+            return true
+        }
         return !recipeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !formData.photoIds.isEmpty
     }
 
@@ -181,7 +160,9 @@ extension RecipeFormViewModel {
             if let existing = importJobId, lostTrackOfImport {
                 jobId = existing
             } else {
-                if formData.photoIds.isEmpty {
+                if !recipeURL.isEmpty {
+                    jobId = try await api.importLink(recipeURL.trimmingCharacters(in: .whitespacesAndNewlines))
+                } else if formData.photoIds.isEmpty {
                     jobId = try await api.importFromText(recipeText)
                 } else {
                     jobId = try await api.importFromPhotos(formData.photoIds)

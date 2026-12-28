@@ -239,23 +239,26 @@ export default function CookbookFilters(props: CookbookFiltersProps) {
           </div>
         </div>
 
-        {renderThreshold(
-          "Photo file size (bytes)",
-          "e.g. 100000",
-          state.photoSizeOp,
-          state.setPhotoSizeOp,
-          state.photoSizeInput,
-          state.setPhotoSizeInput,
-        )}
+        <details class="technical-filters">
+          <summary>Photo details</summary>
+          {renderThreshold(
+            "Photo file size (bytes)",
+            "e.g. 100000",
+            state.photoSizeOp,
+            state.setPhotoSizeOp,
+            state.photoSizeInput,
+            state.setPhotoSizeInput,
+          )}
 
-        {renderThreshold(
-          "Photo dimensions (min side, px)",
-          "e.g. 600",
-          state.photoDimOp,
-          state.setPhotoDimOp,
-          state.photoDimInput,
-          state.setPhotoDimInput,
-        )}
+          {renderThreshold(
+            "Photo dimensions (min side, px)",
+            "e.g. 600",
+            state.photoDimOp,
+            state.setPhotoDimOp,
+            state.photoDimInput,
+            state.setPhotoDimInput,
+          )}
+        </details>
 
         <div class="cookbook-filter-section">
           <div class="cookbook-filter-label">Created</div>

@@ -14,6 +14,7 @@ Mix ingredients. Cook in a pan.
 def test_text_import_follows_the_job_to_the_recipe(logged_in_page, ui_url):
     page = logged_in_page
     page.goto(f"{ui_url}/recipes/new")
+    page.get_by_role("button", name="Paste or type text").click()
     page.get_by_label("Recipe text", exact=True).fill(RECIPE_TEXT)
     page.get_by_role("button", name="Import recipe", exact=True).click()
     expect(page.get_by_text('extracted "Text Pancakes"')).to_be_visible(timeout=30000)
@@ -30,6 +31,7 @@ def test_text_import_follows_the_job_to_the_recipe(logged_in_page, ui_url):
 def test_failed_text_import_can_be_retried(logged_in_page, ui_url):
     page = logged_in_page
     page.goto(f"{ui_url}/recipes/new")
+    page.get_by_role("button", name="Paste or type text").click()
     page.get_by_label("Recipe text", exact=True).fill(
         "TEXT_EXTRACTION_FAILURE\n" + RECIPE_TEXT
     )
@@ -47,6 +49,7 @@ def test_failed_text_import_can_be_retried(logged_in_page, ui_url):
 def test_failed_start_preserves_text(logged_in_page, ui_url):
     page = logged_in_page
     page.goto(f"{ui_url}/recipes/new")
+    page.get_by_role("button", name="Paste or type text").click()
     page.route(
         "**/api/import/text",
         lambda route: route.fulfill(
@@ -64,6 +67,7 @@ def test_failed_start_preserves_text(logged_in_page, ui_url):
 def test_leaving_with_pasted_text_asks_first(logged_in_page, ui_url):
     page = logged_in_page
     page.goto(f"{ui_url}/recipes/new")
+    page.get_by_role("button", name="Paste or type text").click()
     page.get_by_label("Recipe text", exact=True).fill(RECIPE_TEXT)
     home = page.locator("a.app-title")
     messages = []

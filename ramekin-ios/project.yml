@@ -102,6 +102,9 @@ targets:
     platform: iOS
     sources:
       - path: RamekinTests
+      - path: ../shared-test-vectors/cooking-steps.json
+        buildPhase: resources
+        type: file
       - path: ../shared-test-vectors/scale-amount.json
         buildPhase: resources
         type: file

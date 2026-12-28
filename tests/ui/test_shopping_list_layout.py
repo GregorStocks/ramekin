@@ -71,7 +71,14 @@ def test_row_shows_note_and_source_and_moves_aisles(
     expect(group_of_carrots().locator(".shopping-category-header")).to_contain_text(
         "Produce"
     )
-    row.get_by_label("Aisle for carrots").select_option("Snacks")
+    row.get_by_role("button", name="Edit carrots").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("Aisle").select_option("Snacks")
+    dialog.get_by_label("Amount").fill("5")
+    dialog.get_by_label("Note").fill("")
+    dialog.get_by_role("button", name="Save").click()
+    expect(row.locator(".shopping-item-amount")).to_have_text("5")
+    expect(row.locator(".shopping-item-note")).to_have_count(0)
     expect(group_of_carrots().locator(".shopping-category-header")).to_contain_text(
         "Snacks"
     )

@@ -1,4 +1,4 @@
-import { createSignal, createEffect, For, Show } from "solid-js";
+import { createSignal, createEffect, onCleanup, For, Show } from "solid-js";
 import { A } from "@solidjs/router";
 import { useAuth } from "../context/AuthContext";
 import Modal from "../components/Modal";
@@ -65,7 +65,13 @@ export default function MealPlanPage() {
   usePageTitle(() => "Meal Plan");
   const { getMealPlansApi, getRecipesApi, getSyncApi, token } = useAuth();
 
-  const [weekStart, setWeekStart] = createSignal(getMonday(new Date()));
+  const narrow = window.matchMedia(NARROW_QUERY);
+  const currentStart = () =>
+    narrow.matches ? new Date() : getMonday(new Date());
+  const [weekStart, setWeekStart] = createSignal(currentStart());
+  const resize = () => setWeekStart(currentStart());
+  narrow.addEventListener("change", resize);
+  onCleanup(() => narrow.removeEventListener("change", resize));
   const [mealPlans, setMealPlans] = createSignal<MealPlanItem[]>([]);
   // The week whose meal plans are loaded. Reloading the same week after an
   // edit updates the grid in place; switching weeks shows the placeholder
@@ -160,48 +166,43 @@ export default function MealPlanPage() {
     const newStart = new Date(weekStart());
     newStart.setDate(newStart.getDate() - 7);
     setWeekStart(newStart);
+    window.scrollTo(0, 0);
   };
 
   const nextWeek = () => {
     const newStart = new Date(weekStart());
     newStart.setDate(newStart.getDate() + 7);
     setWeekStart(newStart);
+    window.scrollTo(0, 0);
   };
-
-  // On narrow screens the week is a list of days, so bring today into view
-  // on first load and whenever Today is pressed.
-  const [pendingScrollToToday, setPendingScrollToToday] = createSignal(true);
-  let gridRef: HTMLDivElement | undefined;
-  createEffect(() => {
-    if (loading() || !pendingScrollToToday()) return;
-    setPendingScrollToToday(false);
-    requestAnimationFrame(() => {
-      if (!window.matchMedia(NARROW_QUERY).matches) return;
-      gridRef
-        ?.querySelector(".meal-day.day-today")
-        ?.scrollIntoView({ block: "start" });
-    });
-  });
 
   const goToToday = () => {
-    setWeekStart(getMonday(new Date()));
-    setPendingScrollToToday(true);
+    setWeekStart(currentStart());
+    window.scrollTo(0, 0);
   };
+
+  let searchTimer: ReturnType<typeof setTimeout>;
+  const [retryRecipe, setRetryRecipe] = createSignal<RecipeSummary>();
+  onCleanup(() => clearTimeout(searchTimer));
 
   const openPicker = (date: Date, mealType: MealType) => {
     setPicker({ date, mealType });
+    setRetryRecipe(undefined);
     setSearchQuery("");
     setPickerError(null);
     loadRecipes();
   };
 
   const closePicker = () => {
+    clearTimeout(searchTimer);
     recipeRequests.invalidate();
     setRecipesLoading(false);
     setPicker(null);
   };
 
   const loadRecipes = async () => {
+    clearTimeout(searchTimer);
+    setRecipes([]);
     const requestId = recipeRequests.start();
     setPickerError(null);
     setRecipesLoading(true);
@@ -223,6 +224,7 @@ export default function MealPlanPage() {
 
   const handleSearch = (e: Event) => {
     e.preventDefault();
+    setRetryRecipe(undefined);
     loadRecipes();
   };
 
@@ -231,6 +233,8 @@ export default function MealPlanPage() {
     if (!slot || adding()) return;
 
     setAdding(true);
+    setRetryRecipe(undefined);
+    setPickerError(null);
     setActionError(null);
     try {
       const result = await writeMealPlan(
@@ -242,13 +246,14 @@ export default function MealPlanPage() {
           mealType: slot.mealType,
         }),
       );
-      closePicker();
-      setActionError(mealPlanOpError(result, slot.mealType));
+      const refusal = mealPlanOpError(result, slot.mealType);
+      if (refusal) setPickerError(refusal);
+      else closePicker();
       await loadMealPlans();
     } catch (err) {
       const message = await extractApiError(err, "Failed to add meal");
-      closePicker();
-      setActionError(message);
+      setPickerError(message);
+      setRetryRecipe(recipe);
     } finally {
       setAdding(false);
     }
@@ -374,7 +379,7 @@ export default function MealPlanPage() {
       </Show>
 
       <Show when={!loading()}>
-        <div class="meal-plan-grid" ref={gridRef}>
+        <div class="meal-plan-grid">
           {/* Row labels for the wide layout; each slot also carries its own
               label, shown when the week stacks into a list of days. */}
           <For each={MEAL_TYPES}>
@@ -487,7 +492,31 @@ export default function MealPlanPage() {
       {/* Recipe picker modal */}
       <Modal
         isOpen={() => picker() !== null}
-        onClose={closePicker}
+        onClose={() => {
+          if (!adding()) closePicker();
+        }}
+        actions={
+          <>
+            <Show when={pickerError()}>
+              <span class="picker-failure" role="alert">
+                {pickerError()}
+              </span>
+              <Show when={retryRecipe() || !recipes().length}>
+                <button
+                  class="btn"
+                  onClick={() =>
+                    retryRecipe() ? addMealPlan(retryRecipe()!) : loadRecipes()
+                  }
+                >
+                  Retry
+                </button>
+              </Show>
+            </Show>
+            <button class="btn" disabled={adding()} onClick={closePicker}>
+              Cancel
+            </button>
+          </>
+        }
         title={(() => {
           const slot = picker();
           return slot
@@ -500,20 +529,26 @@ export default function MealPlanPage() {
             type="text"
             placeholder="Search recipes..."
             value={searchQuery()}
-            onInput={(e) => setSearchQuery(e.currentTarget.value)}
+            disabled={adding()}
+            onInput={(e) => {
+              setSearchQuery(e.currentTarget.value);
+              clearTimeout(searchTimer);
+              recipeRequests.invalidate();
+              setRetryRecipe(undefined);
+              setPickerError(null);
+              setRecipes([]);
+              setRecipesLoading(true);
+              searchTimer = setTimeout(loadRecipes, 180);
+            }}
             class="recipe-search-input"
           />
-          <button type="submit" class="btn btn-small">
+          <button type="submit" disabled={adding()} class="btn btn-small">
             Search
           </button>
         </form>
 
         <Show when={recipesLoading()}>
           <p class="loading-text">Loading recipes...</p>
-        </Show>
-
-        <Show when={pickerError()}>
-          <p class="error">{pickerError()}</p>
         </Show>
 
         <Show

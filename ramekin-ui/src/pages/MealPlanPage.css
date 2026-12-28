@@ -407,3 +407,42 @@
     color: var(--danger);
   }
 }
+
+@media (max-width: 960px) {
+  .meal-plan-page .page-header {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: var(--bg-0);
+    padding-block: 8px;
+    gap: 6px;
+  }
+  .meal-plan-page .meal-plan-title {
+    flex-flow: row wrap;
+    justify-content: space-between;
+  }
+  .meal-plan-page .meal-plan-title h2 {
+    font-size: 1.2rem;
+  }
+  .week-nav .btn {
+    flex: 1;
+    min-height: 44px;
+  }
+  .meal-plan-page .meal-slot {
+    scroll-margin-block-start: 112px;
+  }
+}
+.picker-failure {
+  color: var(--danger);
+  flex: 1 0 100%;
+}
+.modal-actions:has(.picker-failure) {
+  flex-wrap: wrap;
+}
+.modal-content:has(.recipe-picker-list) {
+  display: flex;
+  flex-direction: column;
+}
+.modal-content:has(.recipe-picker-list) .modal-body {
+  overflow: auto;
+}

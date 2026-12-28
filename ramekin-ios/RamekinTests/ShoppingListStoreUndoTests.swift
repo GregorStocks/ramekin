@@ -5,6 +5,53 @@ import XCTest
 // MARK: - Undo and history
 
 extension ShoppingListStoreTests {
+    func testUndoCheckPreservesLaterEditsAndNeverResurrectsDeletedItems() throws {
+        let (stack, defaults) = makeStorage()
+        defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
+        let store = ShoppingListStore(
+            coreDataStack: stack,
+            userDefaults: defaults,
+            initialAccountKey: firstAccount,
+            automaticallySync: false
+        )
+        store.addItem(name: "Milk")
+        let row = try XCTUnwrap(store.items.first)
+        let undo = try XCTUnwrap(store.toggleChecked(row))
+        XCTAssertTrue(row.isChecked)
+        store.updateItem(row, amount: "2")
+        store.restore(undo)
+        XCTAssertFalse(row.isChecked)
+        XCTAssertEqual(row.amount, "2")
+        let another = try XCTUnwrap(store.toggleChecked(row))
+        _ = store.deleteItem(row)
+        store.restore(another)
+        XCTAssertTrue(store.items.isEmpty)
+    }
+
+    func testUndoBatchKeepsOriginalAndEditedItem() throws {
+        let (stack, defaults) = makeStorage()
+        defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
+        let store = ShoppingListStore(
+            coreDataStack: stack,
+            userDefaults: defaults,
+            initialAccountKey: firstAccount,
+            automaticallySync: false
+        )
+        store.addItem(name: "Milk", amount: "1", note: "whole")
+        let original = try XCTUnwrap(store.items.first)
+        store.updateItem(original, name: "Oat milk", amount: "2", note: "", aisle: "Other")
+        let ids = try store.addItemsFromRecipe(
+            ingredients: [("Oat milk", "2"), ("Sugar", nil)], recipeId: UUID(), recipeTitle: "Coffee"
+        )
+        XCTAssertEqual(store.items.count, 3)
+        store.undoRecipeAddition(ids)
+        XCTAssertEqual(store.items.map(\.id), [original.id])
+        XCTAssertEqual(original.item, "Oat milk")
+        XCTAssertEqual(original.amount, "2")
+        XCTAssertEqual(original.note, "")
+        XCTAssertEqual(original.categoryOverride, "Other")
+    }
+
     func testUndoingASyncedClearRestoresTheItemsAsTheyWere() async throws {
         let (stack, defaults) = makeStorage()
         defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }

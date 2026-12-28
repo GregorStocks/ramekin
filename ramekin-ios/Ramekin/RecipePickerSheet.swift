@@ -95,6 +95,7 @@ final class RecipePickerViewModel: ObservableObject {
     func load(searchText: String) async {
         let generation = UUID()
         self.generation = generation
+        if lastSearchText != searchText { recipes = [] }
         lastSearchText = searchText
         isLoading = true
         error = nil
@@ -117,7 +118,20 @@ final class RecipePickerViewModel: ObservableObject {
 struct RecipePickerSheet: View {
     let date: Date
     let mealType: MealType
-    let onSelect: (RecipeSummary) -> Void
+    let onSelect: (RecipeSummary) throws -> Void
+
+    @State private var failedSelection: RecipeSummary?
+    @State private var saveError = ""
+
+    private func select(_ recipe: RecipeSummary) {
+        do {
+            try onSelect(recipe)
+            dismiss()
+        } catch {
+            failedSelection = recipe
+            saveError = error.localizedDescription
+        }
+    }
 
     @Environment(\.dismiss) private var dismiss
     @State private var searchText = ""
@@ -131,8 +145,7 @@ struct RecipePickerSheet: View {
         NavigationStack {
             List(model.recipes) { recipe in
                 Button {
-                    onSelect(recipe)
-                    dismiss()
+                    select(recipe)
                 } label: {
                     RecipeRowView(recipe: recipe)
                 }
@@ -142,12 +155,25 @@ struct RecipePickerSheet: View {
             }
             .listStyle(.plain)
             .overlay { statusOverlay }
+            .safeAreaInset(edge: .bottom) {
+                if let recipe = failedSelection {
+                    VStack {
+                        Text("Couldn’t add \(recipe.title). \(saveError)")
+                        Button("Retry") { select(recipe) }
+                            .buttonStyle(.borderedProminent)
+                    }
+                    .padding()
+                    .frame(maxWidth: .infinity)
+                    .background(.regularMaterial)
+                }
+            }
             .searchable(
                 text: $searchText,
                 placement: .navigationBarDrawer(displayMode: .always),
                 prompt: "Search recipes"
             )
             .onChange(of: searchText) { newValue in
+                failedSelection = nil
                 model.searchTextChanged(newValue)
             }
             .onDisappear {

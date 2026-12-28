@@ -149,11 +149,6 @@ extension RecipeListViewModel {
         Task { await loadRecipes() }
     }
 
-    func selectPhotoFilter(_ filter: PhotoFilter) {
-        photoFilter = filter
-        reloadRecipes()
-    }
-
     func toggleTag(_ name: String) {
         if selectedTags.contains(name) {
             selectedTags.remove(name)

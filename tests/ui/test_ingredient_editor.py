@@ -95,7 +95,10 @@ def test_ingredient_editor_sections(api_url: str, ui_url: str, page: Page):
     # Typing into a section name must not re-create the input under the cursor.
     batter = section_names.first
     batter.click()
-    page.keyboard.press("End")
+    # On macOS, End scrolls the whole document while the drag is starting.
+    batter.evaluate(
+        "(input) => input.setSelectionRange(input.value.length, input.value.length)"
+    )
     batter_handle = batter.element_handle()
     page.keyboard.type(" Mix")
     expect(section_names.first).to_have_value("Batter Mix")

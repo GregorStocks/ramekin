@@ -68,3 +68,16 @@ def test_photo_import_keeps_uploaded_pages_on_retry(logged_in_page, ui_url):
     expect(page).to_have_url(f"{ui_url}/scrape/{job_id}")
     assert len(uploaded) == 2, "Retry should reuse photos already uploaded"
     assert imported == [uploaded, uploaded], "Preserve cookbook page order"
+
+
+def test_scan_cookbook_uses_rear_camera_and_can_append_pages(logged_in_page, ui_url):
+    page = logged_in_page
+    page.goto(f"{ui_url}/recipes/new")
+    for n in (1, 2):
+        with page.expect_file_chooser() as chooser:
+            page.get_by_role("button", name="Scan cookbook").click()
+        assert chooser.value.element.get_attribute("capture") == "environment"
+        chooser.value.set_files(PAGE)
+        expect(page.locator(".photo-import-pages img")).to_have_count(n)
+    page.get_by_role("button", name="Remove page 1").click()
+    expect(page.locator(".photo-import-pages img")).to_have_count(1)
