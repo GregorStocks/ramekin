@@ -12,6 +12,9 @@ struct RecipeFormViewAPIClient {
     var importFromText: (_ text: String) async throws -> UUID = {
         try await ImportAPI.importFromText(importFromTextRequest: ImportFromTextRequest(text: $0)).jobId
     }
+    var importFromPhotos: (_ photoIds: [UUID]) async throws -> UUID = {
+        try await ImportAPI.importFromPhotos(importFromPhotosRequest: ImportFromPhotosRequest(photoIds: $0)).jobId
+    }
     var getScrape: (_ id: UUID) async throws -> ScrapeJobResponse = {
         try await ScrapeAPI.getScrape(id: $0)
     }
@@ -52,7 +55,7 @@ final class RecipeFormViewModel: ObservableObject {
     @Published var isSaving = false
     /// Create forms have nothing to load, so they start loaded.
     @Published private(set) var loadState: RecipeFormLoadState
-    /// A failed save or text import. Load failures live in `loadState` and
+    /// A failed save or import. Load failures live in `loadState` and
     /// photo upload failures in `photoUploadError`.
     @Published var error: String?
     @Published var photoUploadError: String?
@@ -60,15 +63,15 @@ final class RecipeFormViewModel: ObservableObject {
     @Published var isUploadingPhoto = false
     @Published var recipeText = ""
     @Published var isImporting = false
-    /// The text import job, once the server has accepted the text.
+    /// The import job, once the server has accepted the text or pages.
     @Published private(set) var importJobId: UUID?
     /// The imported recipe, once the job has saved it.
     @Published private(set) var importedRecipeId: UUID?
     /// Polling the import job failed, so whether it saved the recipe is
-    /// unknown: Import follows the same job again, and the text counts as
+    /// unknown: Import follows the same job again, and the input counts as
     /// unsaved until it's accounted for.
     @Published private(set) var lostTrackOfImport = false
-    /// The text import job's steps, as last polled.
+    /// The import job's steps, as last polled.
     @Published var importSteps: [StepState] = []
     var pollIntervalNanoseconds: UInt64 = 1_000_000_000
     /// A resumed edit started from an older version than the one now saved,
@@ -108,7 +111,7 @@ final class RecipeFormViewModel: ObservableObject {
 
 extension RecipeFormViewModel {
     /// Whether closing the form would throw away the user's work. In create
-    /// mode that's any typed text the server hasn't yet accepted as a job (a
+    /// mode that's text or pages the server hasn't yet accepted as a job (a
     /// running job saves the recipe without the form); a photo still
     /// uploading counts in either mode.
     var hasUnsavedChanges: Bool {
@@ -116,7 +119,7 @@ extension RecipeFormViewModel {
         return switch mode {
         case .create:
             (importJobId == nil || lostTrackOfImport)
-                && !recipeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && (!recipeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !formData.photoIds.isEmpty)
         case .edit:
             formData != savedFormData
         }
@@ -134,7 +137,7 @@ extension RecipeFormViewModel {
         )
     }
 
-    /// Only edits save from the form; a new recipe is imported from its text.
+    /// Only edits save from the form; a new recipe is imported from text or photos.
     var canSave: Bool {
         guard case .edit = mode else { return false }
         return loadState == .loaded
@@ -146,28 +149,29 @@ extension RecipeFormViewModel {
             && !isUploadingPhoto
     }
 
-    /// The text is locked while a job runs on it and once it's imported. It
+    /// Input is locked while a job runs and after it succeeds. It
     /// stays locked after losing track of a job too: Check Again follows
     /// that job, so edits made now would be silently dropped.
     var canEditRecipeText: Bool {
         !isImporting && importedRecipeId == nil && !lostTrackOfImport
     }
 
-    /// Import starts a job from the text; after losing track of one (see
+    /// Import starts a job from text or photos; after losing track of one (see
     /// `lostTrackOfImport`) it follows that same job again instead, since a
     /// second job would make a second recipe.
     var canImport: Bool {
-        guard !isImporting, importedRecipeId == nil else { return false }
+        guard !isImporting, !isUploadingPhoto, importedRecipeId == nil else { return false }
         if importJobId != nil { return lostTrackOfImport }
-        return !recipeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return !recipeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !formData.photoIds.isEmpty
     }
 
-    /// Imports the recipe text as a job and follows it until the recipe is
+    /// Imports text or photos as a job and follows it until the recipe is
     /// saved; returns whether it was. Normalize ops may still update the
-    /// recipe afterwards, and one failing leaves it saved. The text is kept
+    /// recipe afterwards, and one failing leaves it saved. The input is kept
     /// when the import fails. After losing track of a job, this follows that
     /// job again rather than starting another.
     func importRecipe() async -> Bool {
+        guard canImport else { return false }
         error = nil
         importSteps = []
         isImporting = true
@@ -177,13 +181,17 @@ extension RecipeFormViewModel {
             if let existing = importJobId, lostTrackOfImport {
                 jobId = existing
             } else {
-                jobId = try await api.importFromText(recipeText)
+                if formData.photoIds.isEmpty {
+                    jobId = try await api.importFromText(recipeText)
+                } else {
+                    jobId = try await api.importFromPhotos(formData.photoIds)
+                }
                 importJobId = jobId
             }
             lostTrackOfImport = false
             // AI can be slow, so there's no client deadline: the server
             // stops a hung step at its deadline and fails the job, which ends
-            // this like any other failure (the text is kept, and Import
+            // this like any other failure (the input is kept, and Import
             // starts over). Closing the form cancels the task, and the job
             // carries on.
             let poller = ScrapeJobPoller(getScrape: api.getScrape, intervalNanoseconds: pollIntervalNanoseconds)
@@ -193,31 +201,31 @@ extension RecipeFormViewModel {
             switch result {
             case .recipeReady(let job), .completed(let job):
                 guard let recipeId = job.recipeId else {
-                    // A text import always saves a recipe before it completes.
+                    // An import always saves a recipe before it completes.
                     importJobId = nil
-                    error = "The import finished without a recipe. Your text is unchanged; try again."
+                    error = "The import finished without a recipe. Your input is unchanged; try again."
                     return false
                 }
                 importedRecipeId = recipeId
                 return true
             case .failed(let job):
                 importJobId = nil
-                error = job.error ?? "The import failed. Your text is unchanged; try again."
+                error = job.error ?? "The import failed. Your input is unchanged; try again."
                 return false
             }
         } catch is CancellationError {
             return false
         } catch {
-            // Polling failed with the job still running on the text, so
+            // Polling failed with the job still running, so
             // starting another would import the recipe twice: offer to check
-            // on this one again, and keep the text until it's accounted for.
+            // on this one again, and keep the input until it's accounted for.
             guard importJobId == nil else {
                 lostTrackOfImport = true
                 self.error = "Lost track of the import. It may still be running; tap Check Again."
                 return false
             }
             self.error = APIErrorFormatter.userMessage(
-                from: error, fallback: "Could not import the recipe. Your text is unchanged; try again."
+                from: error, fallback: "Could not import the recipe. Your input is unchanged; try again."
             )
             return false
         }
@@ -420,18 +428,36 @@ extension RecipeFormViewModel {
         await uploadPhotos(items)
     }
 
+    func uploadCameraPhoto(_ image: UIImage) async {
+        photoUploadError = nil
+        isUploadingPhoto = true
+        defer { isUploadingPhoto = false }
+        do {
+            try await uploadPhoto(image)
+        } catch {
+            photoUploadError = "Photo upload failed: \(error.localizedDescription)"
+        }
+    }
+
+    private func uploadPhoto(_ image: UIImage) async throws {
+        let data = try await RecipePhotoEncoder.jpeg(image)
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        try data.write(to: fileURL)
+        let response = try await api.uploadPhoto(fileURL)
+        formData.photoIds.append(response.id)
+    }
+
     func uploadPhotos(_ items: [PhotosPickerItem]) async {
         photoUploadError = nil
         isUploadingPhoto = true
         for item in items {
             do {
-                guard let data = try await item.loadTransferable(type: Data.self) else { continue }
-                let fileURL = FileManager.default.temporaryDirectory
-                    .appendingPathComponent(UUID().uuidString + ".jpg")
-                try data.write(to: fileURL)
-                let response = try await api.uploadPhoto(fileURL)
-                formData.photoIds.append(response.id)
-                try? FileManager.default.removeItem(at: fileURL)
+                guard let data = try await item.loadTransferable(type: Data.self),
+                      let image = UIImage(data: data) else {
+                    throw PhotoReadError.unreadable
+                }
+                try await uploadPhoto(image)
             } catch is CancellationError {
                 break
             } catch {
@@ -459,4 +485,9 @@ private extension RecipeFormViewModel {
         }
         formData.tags.append(name)
     }
+}
+
+enum PhotoReadError: LocalizedError {
+    case unreadable
+    var errorDescription: String? { "Could not read the selected photo. Please choose it again." }
 }

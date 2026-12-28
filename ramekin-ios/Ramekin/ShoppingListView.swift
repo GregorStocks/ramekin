@@ -7,14 +7,8 @@ struct ShoppingListView: View {
     @Binding var scrollItemId: String
     @ObservedObject private var store = ShoppingListStore.shared
     @Environment(\.scenePhase) private var scenePhase
-    @State private var isAddingItem = false
-    @State private var ingredientName = ""
-    @State private var amount = ""
-    @State private var addedCount = 0
-    @State private var addTapTime: CFAbsoluteTime?
     /// The last delete, which the toast offers to undo.
     @State private var pendingUndo: ShoppingListUndo?
-    @FocusState private var addFieldFocused: Bool
     /// Rows on screen, from their onAppear/onDisappear: preferences don't
     /// reach out of List rows, so the recipe screen's anchor positions can't
     /// be used here.
@@ -27,11 +21,10 @@ struct ShoppingListView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if store.items.isEmpty && !isAddingItem {
-                    emptyState
-                } else {
-                    itemsList
+            itemsList
+            .overlay {
+                if store.items.isEmpty {
+                    emptyState.allowsHitTesting(false)
                 }
             }
             .navigationTitle("Shopping List")
@@ -50,41 +43,10 @@ struct ShoppingListView: View {
                             offerUndo(store.clearChecked())
                         }
                     }
-                    Button {
-                        addTapTime = CFAbsoluteTimeGetCurrent()
-                        DebugLogger.shared.log("add tapped", source: "Shopping")
-                        if isAddingItem {
-                            addFieldFocused = true
-                        } else {
-                            isAddingItem = true
-                        }
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .accessibilityLabel("Add Item")
-                }
-            }
-            .onChange(of: isAddingItem) { adding in
-                if !adding {
-                    addedCount = 0
                 }
             }
             .refreshable {
                 await store.syncWithServer()
-            }
-            .onReceive(
-                NotificationCenter.default.publisher(
-                    for: UIResponder.keyboardDidShowNotification
-                )
-            ) { _ in
-                if let tapTime = addTapTime {
-                    let elapsedMs = Int((CFAbsoluteTimeGetCurrent() - tapTime) * 1000)
-                    DebugLogger.shared.log(
-                        "keyboard shown +\(elapsedMs)ms after add tap",
-                        source: "Shopping"
-                    )
-                    addTapTime = nil
-                }
             }
             .overlay(alignment: .top) {
                 if store.isUsingVolatileStorage {
@@ -104,20 +66,10 @@ struct ShoppingListView: View {
             .overlay(alignment: .bottom) {
                 if let pendingUndo {
                     undoToast(pendingUndo)
-                } else if addedCount > 0 {
-                    HStack {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundColor(.green)
-                        Text(addedCount == 1 ? "1 item added" : "\(addedCount) items added")
-                    }
-                    .font(.subheadline.weight(.medium))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(.regularMaterial)
-                    .clipShape(Capsule())
-                    .padding(.bottom, 8)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                ShoppingItemEntry(store: store)
             }
             .task(id: pendingUndo?.id) {
                 guard pendingUndo != nil else { return }
@@ -174,12 +126,13 @@ struct ShoppingListView: View {
             Text("Your shopping list is empty")
                 .font(.headline)
                 .foregroundColor(.secondary)
-            Text("Add ingredients from a recipe or tap + to add manually")
+            Text("Add an item below or add ingredients from a recipe")
                 .font(.subheadline)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
         }
         .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     /// Groups unchecked items by category in the server-provided display order
@@ -193,37 +146,6 @@ struct ShoppingListView: View {
 
         // orderedCategories only returns categories present in `grouped`
         return ordered.map { (category: $0, items: grouped[$0]!) }
-    }
-
-    private var addItemSection: some View {
-        Section {
-            TextField("Ingredient", text: $ingredientName)
-                .focused($addFieldFocused)
-                .submitLabel(.done)
-                .onSubmit(addItem)
-                .onAppear {
-                    addFieldFocused = true
-                }
-            TextField("Amount (optional)", text: $amount)
-                .submitLabel(.done)
-                .onSubmit(addItem)
-            HStack {
-                // Borderless so each button keeps its own hit area; a row with
-                // several default-style buttons fires all of them on any tap.
-                Button("Add to List", action: addItem)
-                    .buttonStyle(.borderless)
-                    .disabled(ingredientName.trimmingCharacters(in: .whitespaces).isEmpty)
-                Spacer()
-                Button("Done") {
-                    isAddingItem = false
-                    addFieldFocused = false
-                    ingredientName = ""
-                    amount = ""
-                }
-                .buttonStyle(.borderless)
-                .foregroundColor(.secondary)
-            }
-        }
     }
 
     private var itemsList: some View {
@@ -252,10 +174,6 @@ struct ShoppingListView: View {
     private var itemRows: some View {
         List {
             let checked = store.items.filter(\.isChecked)
-
-            if isAddingItem {
-                addItemSection
-            }
 
             // Unchecked items grouped by category
             ForEach(groupedUncheckedItems, id: \.category) { group in
@@ -286,6 +204,7 @@ struct ShoppingListView: View {
             }
         }
         .listStyle(.plain)
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private func sectionHeader(_ title: String, count: Int) -> some View {
@@ -295,27 +214,6 @@ struct ShoppingListView: View {
                 .foregroundColor(.secondary)
                 .accessibilityLabel(count == 1 ? "1 item" : "\(count) items")
         }
-    }
-
-    private func addItem() {
-        let name = ingredientName.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty else { return }
-
-        let trimmedAmount = amount.trimmingCharacters(in: .whitespaces)
-        // Keep the entry for a retry if it wasn't added.
-        guard store.addItem(
-            name: name,
-            amount: trimmedAmount.isEmpty ? nil : trimmedAmount
-        ) else { return }
-
-        ingredientName = ""
-        amount = ""
-        addFieldFocused = true
-
-        withAnimation {
-            addedCount += 1
-        }
-        UIAccessibility.post(notification: .announcement, argument: "Added \(name)")
     }
 
     private func statusBanner(systemImage: String, text: String) -> some View {

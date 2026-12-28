@@ -1,4 +1,3 @@
-import PhotosUI
 import SwiftUI
 
 struct RecipeFormView: View {
@@ -68,11 +67,6 @@ struct RecipeFormView: View {
             await viewModel.start()
             // Opening the form afresh replaces any draft it wasn't resumed from.
             rememberDraft()
-        }
-        .onChange(of: viewModel.selectedPhotoItems) { items in
-            if !items.isEmpty {
-                Task { await viewModel.uploadSelectedPhotos() }
-            }
         }
         // The import job carries on without the form; the recipe appears
         // once it's saved.
@@ -146,7 +140,8 @@ struct RecipeFormView: View {
             errorSection
                 .id(Self.errorSectionId)
             if viewModel.mode == .create {
-                recipeTextSection
+                RecipePhotosSection(viewModel: viewModel)
+                if viewModel.formData.photoIds.isEmpty { recipeTextSection }
                 importProgressSection
             } else {
                 titleSection
@@ -159,7 +154,7 @@ struct RecipeFormView: View {
                 tagsSection
                 notesSection
                 nutritionalInfoSection
-                photosSection
+                RecipePhotosSection(viewModel: viewModel)
             }
         }
     }
@@ -176,9 +171,9 @@ extension RecipeFormView {
         } header: {
             Text("Recipe text")
         } footer: {
-            Text("Type or paste a whole recipe: title, ingredients, instructions, and any details, then tap Import.")
+            Text("Type or paste a whole recipe, then tap Import.")
         }
-        .disabled(!viewModel.canEditRecipeText)
+        .disabled(!viewModel.canEditRecipeText || viewModel.isUploadingPhoto)
     }
 
     /// The step's primary action lives in the navigation bar so it stays
@@ -356,22 +351,6 @@ extension RecipeFormView {
             .accessibilityLabel("Nutritional Info") }
     }
 
-    private var photosSection: some View {
-        Section("Photos") {
-            if !viewModel.formData.photoIds.isEmpty { photoGrid }
-            PhotosPicker(selection: $viewModel.selectedPhotoItems, maxSelectionCount: 5, matching: .images) {
-                Label(viewModel.isUploadingPhoto ? "Uploading…" : "Add Photo", systemImage: "photo.badge.plus")
-            }
-            .disabled(viewModel.isUploadingPhoto)
-            if let photoUploadError = viewModel.photoUploadError {
-                HStack {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.red)
-                    Text(photoUploadError).foregroundColor(.red)
-                }
-            }
-        }
-    }
-
     @ViewBuilder
     private var errorSection: some View {
         if viewModel.resumedOverNewerVersion {
@@ -440,32 +419,6 @@ extension RecipeFormView {
             focusedSectionId = viewModel.addSection()
         } label: {
             Label("Add Section", systemImage: "text.badge.plus")
-        }
-    }
-
-    private var photoGrid: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) {
-                let photoIds = viewModel.formData.photoIds
-                ForEach(Array(photoIds.enumerated()), id: \.element) { index, photoId in
-                    let position = "\(index + 1) of \(photoIds.count)"
-                    ZStack(alignment: .topTrailing) {
-                        RecipeThumbnail(photoId: photoId, size: 80)
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("Photo \(position)")
-                            .accessibilityAddTraits(.isImage)
-                        Button { viewModel.removePhoto(id: photoId) } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundColor(.white)
-                                .background(Circle().fill(Color.black.opacity(0.6)))
-                                .frame(width: 44, height: 44, alignment: .topTrailing)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("Remove photo \(position)")
-                    }
-                }
-            }
         }
     }
 }

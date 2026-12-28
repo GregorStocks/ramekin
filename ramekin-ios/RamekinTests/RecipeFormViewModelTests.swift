@@ -19,8 +19,8 @@ final class RecipeFormViewModelTests: XCTestCase {
                 XCTAssertFalse(model.hasUnsavedChanges, "The job has the text")
                 polls += 1
                 return polls == 1
-                    ? makeJob(id: jobId, recipeId: nil, status: "parsing")
-                    : makeJob(id: jobId, recipeId: recipeId, status: "normalizing")
+                    ? makeRecipeFormJob(id: jobId, recipeId: nil, status: "parsing")
+                    : makeRecipeFormJob(id: jobId, recipeId: recipeId, status: "normalizing")
             }
         ))
         model.pollIntervalNanoseconds = 0
@@ -55,7 +55,7 @@ final class RecipeFormViewModelTests: XCTestCase {
                 XCTAssertEqual(id, jobId)
                 polls += 1
                 if pollsFail { throw TestError.unexpectedCall }
-                return makeJob(id: jobId, recipeId: recipeId, status: "normalizing")
+                return makeRecipeFormJob(id: jobId, recipeId: recipeId, status: "normalizing")
             }
         ))
         model.pollIntervalNanoseconds = 0
@@ -88,7 +88,7 @@ final class RecipeFormViewModelTests: XCTestCase {
             importFromText: { _ in jobId },
             getScrape: { _ in
                 polls += 1
-                return makeJob(id: jobId, recipeId: nil, status: "completed")
+                return makeRecipeFormJob(id: jobId, recipeId: nil, status: "completed")
             }
         ))
         model.pollIntervalNanoseconds = 0
@@ -108,7 +108,7 @@ final class RecipeFormViewModelTests: XCTestCase {
         let model = RecipeFormViewModel(mode: .create, api: createClient(
             importFromText: { _ in jobId },
             getScrape: { _ in
-                makeJob(id: jobId, recipeId: nil, status: "failed", error: "No recipe found in the text (missing title).")
+                makeRecipeFormJob(id: jobId, recipeId: nil, status: "failed", error: "No recipe found in the text (missing title).")
             }
         ))
         model.recipeText = "My original recipe"
@@ -132,8 +132,8 @@ final class RecipeFormViewModelTests: XCTestCase {
             getScrape: { _ in
                 polls += 1
                 return polls < 3
-                    ? makeJob(id: jobId, recipeId: nil, status: "parsing")
-                    : makeJob(id: jobId, recipeId: nil, status: "failed", error: timeout)
+                    ? makeRecipeFormJob(id: jobId, recipeId: nil, status: "parsing")
+                    : makeRecipeFormJob(id: jobId, recipeId: nil, status: "failed", error: timeout)
             }
         ))
         model.pollIntervalNanoseconds = 0
@@ -169,7 +169,7 @@ final class RecipeFormViewModelTests: XCTestCase {
         let jobId = UUID()
         let model = RecipeFormViewModel(mode: .create, api: createClient(
             importFromText: { _ in jobId },
-            getScrape: { _ in makeJob(id: jobId, recipeId: UUID(), status: "failed", error: "auto_tag failed") }
+            getScrape: { _ in makeRecipeFormJob(id: jobId, recipeId: UUID(), status: "failed", error: "auto_tag failed") }
         ))
         model.recipeText = "Pasted recipe"
 
@@ -434,7 +434,7 @@ private func makeRecipe() -> RecipeResponse {
 
 /// A job as the server reports it, with `isTerminal` and `recipeReady`
 /// following the server's rules for `status`.
-private func makeJob(
+func makeRecipeFormJob(
     id: UUID,
     recipeId: UUID?,
     status rawStatus: String,

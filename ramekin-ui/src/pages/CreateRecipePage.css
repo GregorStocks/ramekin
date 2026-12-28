@@ -164,3 +164,30 @@
   font-size: 0.8rem !important;
   color: var(--text-faint) !important;
 }
+
+.photo-import-row {
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.photo-import-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  list-style: none;
+  padding: 0;
+}
+
+.photo-import-pages li {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.photo-import-pages img {
+  width: 6rem;
+  height: 7rem;
+  object-fit: contain;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+}

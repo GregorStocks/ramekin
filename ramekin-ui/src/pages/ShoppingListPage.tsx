@@ -42,6 +42,10 @@ export default function ShoppingListPage() {
   const [undoable, setUndoable] = createSignal<Undoable | null>(null);
   const [newItemName, setNewItemName] = createSignal("");
   const [newItemAmount, setNewItemAmount] = createSignal("");
+  let itemInput: HTMLInputElement | undefined;
+  const [addedItem, setAddedItem] = createSignal("");
+  let addedTimer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(addedTimer));
   const [adding, setAdding] = createSignal(false);
   const [clearingChecked, setClearingChecked] = createSignal(false);
   // Items whose category change is in flight; each row's select stays
@@ -178,6 +182,8 @@ export default function ShoppingListPage() {
     const name = newItemName().trim();
     if (!name || adding()) return;
 
+    setAddedItem("");
+    clearTimeout(addedTimer);
     setAdding(true);
     try {
       await runAction("Failed to add item", async () => {
@@ -190,9 +196,14 @@ export default function ShoppingListPage() {
         ]);
         setNewItemName("");
         setNewItemAmount("");
+        setAddedItem(name);
+        addedTimer = setTimeout(() => setAddedItem(""), 2000);
       });
     } finally {
       setAdding(false);
+      if (document.activeElement === document.body) {
+        itemInput?.focus({ preventScroll: true });
+      }
     }
   };
 
@@ -375,6 +386,8 @@ export default function ShoppingListPage() {
       >
         <input
           type="text"
+          ref={itemInput}
+          aria-label="Item name"
           class="shopping-add-input"
           placeholder="Add an item..."
           value={newItemName()}
@@ -383,6 +396,7 @@ export default function ShoppingListPage() {
         />
         <input
           type="text"
+          aria-label="Amount (optional)"
           class="shopping-add-amount"
           placeholder="Amount"
           value={newItemAmount()}
@@ -452,6 +466,11 @@ export default function ShoppingListPage() {
         </div>
       </Show>
 
+      <Show when={addedItem() && !undoable()}>
+        <div class="shopping-undo-toast" role="status">
+          Added {addedItem()}
+        </div>
+      </Show>
       <Show when={undoable()}>
         {(pending) => (
           <div class="shopping-undo-toast" role="status">

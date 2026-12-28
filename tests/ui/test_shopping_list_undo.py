@@ -97,3 +97,21 @@ def test_history_page_undoes_a_change(page: Page, ui_url: str, api_url: str):
     page.get_by_role("link", name="Back to List").click()
     expect(shopping_row(page, "milk")).to_be_visible()
     expect(page.locator(".checked-group")).to_have_count(0)
+
+
+def test_add_stays_available_when_scrolled_down(page: Page, ui_url: str, api_url: str):
+    sign_up_and_log_in(page, ui_url, api_url)
+    page.set_viewport_size({"width": 390, "height": 550})
+    add_items(page, ui_url, *(f"item {index}" for index in range(14)))
+    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+    field = page.get_by_label("Item name", exact=True)
+    expect(field).to_be_in_viewport()
+    field.fill("lemons")
+    amount = page.get_by_label("Amount (optional)")
+    amount.fill("3")
+    amount.press("Enter")
+    expect(page.get_by_role("status")).to_have_text("Added lemons")
+    expect(field).to_be_focused()
+    expect(amount).to_have_value("")
+    expect(shopping_row(page, "lemons")).to_contain_text("3")
+    assert page.evaluate("window.scrollY") > 0

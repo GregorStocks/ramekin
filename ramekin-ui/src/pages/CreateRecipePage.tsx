@@ -1,4 +1,4 @@
-import { createSignal, createMemo, Show } from "solid-js";
+import { createSignal, createMemo, Show, For, onCleanup } from "solid-js";
 import bookmarkletSource from "../bookmarklet.js?raw";
 import { useNavigate } from "@solidjs/router";
 import { useAuth } from "../context/AuthContext";
@@ -11,7 +11,7 @@ declare const __EXTERNAL_URL__: string;
 export default function CreateRecipePage() {
   usePageTitle(() => "New Recipe");
   const navigate = useNavigate();
-  const { getImportApi, getScrapeApi, getUsersApi } = useAuth();
+  const { getImportApi, getScrapeApi, getUsersApi, getPhotosApi } = useAuth();
   const [recipeText, setRecipeText] = createSignal("");
   const textImport = createStartFlow(
     () =>
@@ -22,9 +22,35 @@ export default function CreateRecipePage() {
     "Could not start the import. Your text is unchanged; try again.",
   );
 
-  // Pasted text is work worth asking about before leaving.
+  let photoInput: HTMLInputElement | undefined;
+  const [photos, setPhotos] = createSignal<File[]>([]);
+  // Keep successful uploads when a later upload fails, so retry only sends
+  // the remaining files. No import job exists until all photos are uploaded.
+  const uploadedPhotos = new Map<File, string>();
+  const photoImport = createStartFlow(
+    async () => {
+      const photoIds: string[] = [];
+      for (const file of photos()) {
+        let id = uploadedPhotos.get(file);
+        if (!id) {
+          id = (await getPhotosApi().upload({ file })).id;
+          uploadedPhotos.set(file, id);
+        }
+        photoIds.push(id);
+      }
+      return getImportApi().importFromPhotos({
+        importFromPhotosRequest: { photoIds },
+      });
+    },
+    (response) => navigate(`/scrape/${response.jobId}`),
+    "Could not import the photos. Your selection is unchanged; try again.",
+  );
+
+  // Keep unsent text and cookbook pages safe when leaving the form.
   useUnsavedChangesGuard(
-    () => textImport.state().kind !== "started" && recipeText().trim() !== "",
+    () =>
+      (textImport.state().kind !== "started" && recipeText().trim() !== "") ||
+      (photoImport.state().kind !== "started" && photos().length > 0),
   );
 
   // URL import state
@@ -91,6 +117,89 @@ export default function CreateRecipePage() {
     <div class="create-recipe-page">
       <h2>Create New Recipe</h2>
 
+      <div class="import-section">
+        <div class="import-header">
+          <label for="recipe-photos">Import from photos</label>
+        </div>
+        <div class="import-row photo-import-row">
+          <button
+            class="btn"
+            type="button"
+            onClick={() => photoInput?.click()}
+            disabled={
+              photoImport.busy() || textImport.busy() || !!recipeText().trim()
+            }
+          >
+            {photos().length ? "Add pages" : "Choose photos"}
+          </button>
+          <input
+            ref={photoInput}
+            class="photo-upload-input"
+            id="recipe-photos"
+            type="file"
+            accept="image/*"
+            multiple
+            disabled={
+              photoImport.busy() || textImport.busy() || !!recipeText().trim()
+            }
+            onChange={(e) => {
+              const pages = Array.from(e.currentTarget.files ?? []);
+              setPhotos((previous) => [...previous, ...pages]);
+              e.currentTarget.value = "";
+            }}
+          />
+          <button
+            type="button"
+            class="btn btn-primary"
+            disabled={
+              photoImport.busy() || textImport.busy() || !photos().length
+            }
+            onClick={() => void photoImport.run()}
+          >
+            {photoImport.busy() ? "Importing photos…" : "Import photos"}
+          </button>
+        </div>
+        <Show when={photos().length}>
+          <ol class="photo-import-pages">
+            <For each={photos()}>
+              {(photo, index) => {
+                const preview = URL.createObjectURL(photo);
+                onCleanup(() => URL.revokeObjectURL(preview));
+                return (
+                  <li>
+                    <img src={preview} alt={photo.name} />
+                    <button
+                      class="btn btn-small"
+                      type="button"
+                      aria-label={`Remove page ${index() + 1}`}
+                      disabled={photoImport.busy()}
+                      onClick={() => {
+                        uploadedPhotos.delete(photo);
+                        setPhotos((pages) =>
+                          pages.filter((page) => page !== photo),
+                        );
+                      }}
+                    >
+                      Remove
+                    </button>
+                  </li>
+                );
+              }}
+            </For>
+          </ol>
+        </Show>
+        <p class="import-hint">
+          {recipeText().trim()
+            ? "Clear the recipe text to import photos."
+            : "Add photos of a cookbook or recipe card in reading order."}
+        </p>
+        <Show when={photoImport.error()}>
+          <p role="alert" class="import-error">
+            {photoImport.error()}
+          </p>
+        </Show>
+      </div>
+
       <div class="form-group">
         <label for="recipe-text">Recipe text</label>
         <textarea
@@ -98,14 +207,18 @@ export default function CreateRecipePage() {
           rows={14}
           value={recipeText()}
           onInput={(e) => setRecipeText(e.currentTarget.value)}
-          disabled={textImport.busy()}
+          disabled={
+            textImport.busy() || photoImport.busy() || photos().length > 0
+          }
           placeholder="Type or paste a whole recipe: title, ingredients, instructions, and any details."
         />
       </div>
       <button
         class="btn btn-primary"
         onClick={() => void textImport.run()}
-        disabled={textImport.busy() || !recipeText().trim()}
+        disabled={
+          textImport.busy() || photoImport.busy() || !recipeText().trim()
+        }
       >
         {textImport.busy() ? "Starting…" : "Import recipe"}
       </button>
@@ -131,7 +244,12 @@ export default function CreateRecipePage() {
             type="button"
             class="btn btn-primary"
             onClick={startScrape}
-            disabled={scrape.busy() || !importUrl().trim()}
+            disabled={
+              scrape.busy() ||
+              !importUrl().trim() ||
+              photos().length > 0 ||
+              textImport.busy()
+            }
           >
             {scrape.busy() ? "Starting..." : "Import"}
           </button>
