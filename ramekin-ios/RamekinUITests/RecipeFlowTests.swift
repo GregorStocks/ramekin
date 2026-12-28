@@ -112,6 +112,23 @@ final class RecipeFlowTests: XCTestCase {
         add(screenshot)
     }
 
+    func testMealPlanTitleStaysInlineAfterPullingDown() throws {
+        try launchSignedIn()
+        app.tabBars.buttons["Meal Plan"].tap()
+        let bar = app.navigationBars["Meal Plan"]
+        let today = bar.buttons["Today"]
+        XCTAssertTrue(today.waitForExistence(timeout: slowSimulatorTimeout))
+        swipe(.towardStart)
+
+        let title = bar.staticTexts["Meal Plan"]
+        XCTAssertTrue(title.isHittable)
+        let buttonFrame = today.frame
+        XCTAssertTrue(
+            (buttonFrame.minY...buttonFrame.maxY).contains(title.frame.midY),
+            "Meal Plan should share the Today row after pulling down"
+        )
+    }
+
     func testMealPlanReturnsToTodayWhenReopeningTab() throws {
         try launchSignedIn()
         app.tabBars.buttons["Meal Plan"].tap()
