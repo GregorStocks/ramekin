@@ -9,6 +9,9 @@ struct ShoppingListView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// The last change, which the toast offers to undo.
     @State private var pendingUndo: ShoppingListUndo?
+    // Checking, undoing and syncing can move or recycle a row while editing.
+    // Keep the sheet attached to the list for the lifetime of the draft.
+    @State private var editingItem: ShoppingItem?
     /// Rows on screen, from their onAppear/onDisappear: preferences don't
     /// reach out of List rows, so the recipe screen's anchor positions can't
     /// be used here.
@@ -28,6 +31,9 @@ struct ShoppingListView: View {
                 }
             }
             .navigationTitle("Shopping List")
+            .sheet(item: $editingItem) { item in
+                ShoppingEditor(item: item, store: store)
+            }
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     NavigationLink {
@@ -262,7 +268,7 @@ extension ShoppingListView {
     }
 
     private func itemRow(_ item: ShoppingItem) -> some View {
-        ShoppingItemRow(item: item, store: store, offerUndo: offerUndo)
+        ShoppingItemRow(item: item, store: store, offerUndo: offerUndo, edit: { editingItem = item })
             .onAppear { if let id = item.id { visibleItemIds.insert(id) } }
             .onDisappear { if let id = item.id { visibleItemIds.remove(id) } }
     }
@@ -273,7 +279,7 @@ struct ShoppingItemRow: View {
     let store: ShoppingListStore
 
     let offerUndo: (ShoppingListUndo?) -> Void
-    @State private var editing = false
+    let edit: () -> Void
 
     private var displayText: String {
         let name = item.item ?? ""
@@ -320,7 +326,7 @@ struct ShoppingItemRow: View {
             .buttonStyle(.plain)
             .accessibilityValue(item.isChecked ? "Checked" : "Not checked")
 
-            Button { editing = true } label: {
+            Button(action: edit) {
                 Image(systemName: "pencil")
                     .foregroundColor(.secondary)
                     .frame(minWidth: 44, minHeight: 44)
@@ -328,9 +334,6 @@ struct ShoppingItemRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Edit \(item.item ?? "item")")
-        }
-        .sheet(isPresented: $editing) {
-            ShoppingEditor(item: item, store: store)
         }
         // The 44pt edit button sets the row height, so no extra vertical inset.
         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
