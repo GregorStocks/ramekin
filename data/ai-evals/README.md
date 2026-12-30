@@ -8,13 +8,13 @@ scorer, so a model change ships with its numbers.
   pipeline snapshots (`make ai-eval-golden`); regenerate only on purpose, since
   it changes what earlier results measured. `photo-extraction` is transcribed by
   hand from the photos in `photos/` and isn't regenerated: to add a case, add
-  the photo and its case (with a `note` on what makes it hard). The judged
-  suites (below) are sampled from the pipeline snapshots, except
-  `edit-recipe`, whose recipes and instructions are paired by hand in
+  the photo and its case (with a `note` on what makes it hard). Most judged
+  suites sample the pipeline snapshots. The `diet-tags` fixtures are written
+  by hand. The `edit-recipe` recipes and instructions are paired by hand in
   `cli/src/ai_eval/judged.rs`. `house-style` samples recipes with prep in
   their ingredient lines (with and without sections) and a couple without.
-- `judgments/<suite>.json`: a person's judgments for the judged suites, which
-  are their golden answers.
+- `judgments/<suite>.json` holds the expected tag sets or the verdicts on
+  individual answers. See below for who judged each suite.
 - `<suite>.md`: the latest results, one row per model, at production's batch
   size; `<suite>-batch-<n>.md` at other sizes (`BATCH=n`).
 - `logs/ai-evals/<suite>/<model>.json` (not committed): every case's answer,
@@ -42,7 +42,8 @@ everything answered is cached.
 | `ingredient-names` | `resolve_ingredient_names` (entry, not food) | Curated aliases and not-food names |
 | `text-extraction` | `extract_recipe_from_text` | Pipeline snapshots rendered as pasted text, plus non-recipes |
 | `photo-extraction` | `extract_recipe_from_photos` | Hand-checked transcriptions of real recipe photos |
-| `tags` | `suggest_tags` | The tags a person ticked for each recipe |
+| `tags` | `suggest_tags` | Existing judgments for 20 full recipes across 33 tags |
+| `diet-tags` | `suggest_tags` | Short cases with five `diet:` tags, including substitutions and ingredients mentioned only in the steps |
 | `titles` | `normalize_title` | Judged answers |
 | `descriptions` | `generate_description` | Judged answers |
 | `edit-recipe` | `edit_recipe` | Judged answers |
@@ -50,6 +51,34 @@ everything answered is cached.
 | `recipe-photos` | `generate_recipe_photo` (image models) | Judged photos |
 
 `SUITE=all` runs every suite but `recipe-photos`, which takes image models.
+
+## Checking dietary tags
+
+Auto-tag uses Sonnet 5.6 by default. Set `RAMEKIN_AI_TAG_MODEL` to change
+it independently of titles and descriptions (`RAMEKIN_AI_MODEL`) and
+ingredient lookups (`RAMEKIN_AI_INGREDIENT_MODEL`).
+
+Run both [tags](tags.md) and [diet-tags](diet-tags.md) when changing
+Auto-tag. The full recipes use plain tag names and have only one positive
+vegan example. Some older judgments allow substitutions or ignore serving
+suggestions. For example, they label the skillet chicken gluten-free and
+dairy-free despite the bread or pasta for serving and optional Parmesan.
+
+The 20 short `diet-tags` cases use five namespaced tags. Every listed
+option must qualify, including toppings and ingredients mentioned only in
+the steps. An ambiguous ingredient rules out the affected tag. Auto-tag
+receives the title, ingredients and steps. Only the soup explicitly gives
+calories per serving. Use a search such as `tag:diet:vegan calories:..500`
+for a numerical limit on the app's estimates.
+
+With the original prompt, Gemini 3.8 Flash found all 51 expected dietary
+labels on the short cases and added six extras. It guessed low-calorie
+three times, overlooked two non-vegan options and missed a dairy option.
+With the revised prompt, Gemini 3.8 Flash and Sonnet 5.6 both found all 51
+without extras. On the full recipes, counting only non-dietary tags, both
+found 67 of 71. Gemini added 24 extras and Sonnet added 14. The original
+prompt with Gemini found 71 and added 30. These are single runs on small
+sets. Review suggestions before relying on them for a restriction.
 
 ## Judged suites
 
@@ -67,10 +96,10 @@ model, and the page holds only what's still unjudged. Your clicks survive a
 reload of the page. Beside it, `results.html` shows every model's answers
 named and with their judgments, one model at a time or side by side.
 
-Who judged: titles, descriptions, recipe photos and 13 of the 96
-edit-recipe answers were judged by the maintainer; the tag sets and the
-other 83 edit-recipe answers and the house-style answers by Claude, at the
-maintainer's request.
+The maintainer judged titles, descriptions, recipe photos and 13 of the 96
+edit-recipe answers. At the maintainer's request, Claude judged the original
+tag sets, the other 83 edit-recipe answers and the house-style answers.
+Codex wrote the `diet-tags` cases and expected tags before running the models.
 
 Pick image candidates from the public blind-vote leaderboards (the LMArena
 and Artificial Analysis text-to-image arenas), not from OpenRouter's catalog

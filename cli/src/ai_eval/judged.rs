@@ -69,6 +69,20 @@ pub const TAG_VOCABULARY: &[&str] = &[
     "Japanese",
 ];
 
+fn tag_vocabulary(suite: &str) -> &'static [&'static str] {
+    match suite {
+        "tags" => TAG_VOCABULARY,
+        "diet-tags" => &[
+            "diet:dairy-free",
+            "diet:gluten-free",
+            "diet:low-calorie",
+            "diet:vegan",
+            "diet:vegetarian",
+        ],
+        _ => &[],
+    }
+}
+
 /// Recipe edit cases: a snapshot and an instruction that suits it.
 const EDIT_CASES: [(&str, &str); 13] = [
     (
@@ -719,7 +733,15 @@ async fn ask_all<C: Serialize, A: Clone + Serialize>(
 // Scoring
 
 pub const VERDICT_COLUMNS: &[&str] = &["Good", "Best", "Unjudged", "Invalid"];
-pub const TAG_COLUMNS: &[&str] = &["Exact", "Precision", "Recall", "Unjudged", "Invalid"];
+pub const TAG_COLUMNS: &[&str] = &[
+    "Exact",
+    "Precision",
+    "Recall",
+    "Extra",
+    "Missed",
+    "Unjudged",
+    "Invalid",
+];
 
 /// One model's answers to a verdict suite: per case, the shown answer (None
 /// if invalid).
@@ -809,6 +831,8 @@ fn score_tags(
             pct(exact, judged),
             pct(right, answered),
             pct(right, expected),
+            (answered - right).to_string(),
+            (expected - right).to_string(),
             unjudged.to_string(),
             pct(invalid, case_ids.len()),
         ],
@@ -870,14 +894,17 @@ pub async fn eval(root: &Path, suite: &str, models: &[String]) -> Result<SuiteRu
     let mut answered: Vec<(String, Vec<Option<Shown>>)> = Vec::new();
     let cases;
     match suite {
-        "tags" => {
+        "tags" | "diet-tags" => {
             let golden: Vec<RecipeCase> = read_json(&golden)?;
             cases = golden.len();
             let tag_sets: TagSets = read_judgments(root, suite)?;
-            let vocabulary: Vec<String> = TAG_VOCABULARY.iter().map(|t| t.to_string()).collect();
+            let vocabulary: Vec<String> = tag_vocabulary(suite)
+                .iter()
+                .map(|t| t.to_string())
+                .collect();
             let ids: Vec<String> = golden.iter().map(|c| c.id.clone()).collect();
             for model in models {
-                let client = client_for(model, AiConfig::clone)?;
+                let client = client_for(model, AiConfig::for_tags)?;
                 let mut spend = Spend::default();
                 let (answers, invalid) = ask_all(suite, model, &golden, &mut spend, async |i| {
                     let case = &golden[i];
@@ -1200,11 +1227,11 @@ fn write_page<T: Serialize>(
     fs::create_dir_all(dir)?;
     let data = serde_json::json!({
         "suite": suite,
-        "kind": if suite == "tags" { "tags" } else { "verdicts" },
+        "kind": if tag_vocabulary(suite).is_empty() { "verdicts" } else { "tags" },
         // Short answers are kept in the judgments file, so it reads on its
         // own; a recipe or an image is too long.
         "keepText": matches!(suite, "titles" | "descriptions"),
-        "vocabulary": TAG_VOCABULARY,
+        "vocabulary": tag_vocabulary(suite),
         "existing": existing,
         "cases": cases,
     });
@@ -1304,9 +1331,35 @@ mod tests {
         ];
         let result = score_tags("m", &ids, &answers, 0, &tag_sets);
         // Exact 1 of 2; 3 right of 4 answered; 3 of 3 expected; c unjudged.
-        assert_eq!(result.cells, ["50%", "75%", "100%", "1", "0%"]);
+        assert_eq!(result.cells, ["50%", "75%", "100%", "1", "0", "1", "0%"]);
         assert_eq!(result.misses.len(), 1);
         assert!(result.misses[0].1.contains("baking"));
+    }
+
+    #[test]
+    fn diet_tag_cases_have_one_judgment_each_using_the_offered_tags() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let cases: Vec<RecipeCase> =
+            read_json(root.join(super::super::GOLDEN_DIR).join("diet-tags.json")).unwrap();
+        let mut judgments: TagSets = read_judgments(&root, "diet-tags").unwrap();
+        let vocabulary = tag_vocabulary("diet-tags");
+        for case in cases {
+            let tags = judgments
+                .remove(&case.id)
+                .unwrap_or_else(|| panic!("Missing judgment or duplicate case: {}", case.id));
+            for tag in tags {
+                assert!(vocabulary.contains(&tag.as_str()), "{}: {tag}", case.id);
+            }
+        }
+        assert!(judgments.is_empty());
+    }
+
+    #[test]
+    fn extra_and_missed_diet_tags_count_separately() {
+        let expected: TagSets = [("bowl".into(), vec!["diet:vegetarian".into()])].into();
+        let answers = [Some(vec!["diet:vegan".into(), "diet:dairy-free".into()])];
+        let result = score_tags("m", &["bowl".into()], &answers, 0, &expected);
+        assert_eq!(result.cells, ["0%", "0%", "0%", "2", "1", "0", "0%"]);
     }
 
     #[test]

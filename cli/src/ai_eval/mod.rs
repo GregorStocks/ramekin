@@ -35,13 +35,14 @@ pub const BATCH: usize = 40;
 /// Candidate keys offered per name, as the server does.
 const CANDIDATES: usize = 12;
 
-pub const SUITES: [&str; 11] = [
+pub const SUITES: [&str; 12] = [
     "ingredient-weights",
     "food-estimates",
     "ingredient-names",
     "text-extraction",
     "photo-extraction",
     "tags",
+    "diet-tags",
     "titles",
     "descriptions",
     "edit-recipe",
@@ -51,8 +52,9 @@ pub const SUITES: [&str; 11] = [
 
 /// The suites a person judges (`judged`): their reports need judgments, and
 /// their models are general (or, for photos, image) models.
-const JUDGED: [&str; 6] = [
+const JUDGED: [&str; 7] = [
     "tags",
+    "diet-tags",
     "titles",
     "descriptions",
     "edit-recipe",
@@ -927,8 +929,18 @@ fn spec(suite: &str) -> SuiteSpec {
         "tags" => SuiteSpec {
             title: "Tags",
             about: concat!(
-                "Tags picked from a user's tags for a recipe (`suggest_tags`), for 20 pipeline snapshots and a fixed vocabulary of 33 tags (`TAG_VOCABULARY`), against the tags a person ticked as applying (`data/ai-evals/judgments/tags.json`). Exact is the recipes answered with exactly the judged tags; precision and recall count tags over all judged recipes. ",
-                judging!()
+                "Tags picked by `suggest_tags` for 20 pipeline snapshots from a fixed vocabulary of 33 tags (`TAG_VOCABULARY`), compared with the existing judgments in `data/ai-evals/judgments/tags.json`. ",
+                "Exact counts recipes with exactly the expected tags. Precision, recall, extra tags and missed tags count individual tags across judged answers."
+            ),
+            columns: judged::TAG_COLUMNS,
+            batched: false,
+        },
+        "diet-tags" => SuiteSpec {
+            title: "Dietary tags",
+            about: concat!(
+                "Short recipes with `diet:` tags, scored with the production `suggest_tags` prompt against `data/ai-evals/judgments/diet-tags.json`. ",
+                "Every listed option, topping and instruction must qualify without substitutions. Ambiguous cases omit the affected tag. ",
+                "Exact counts recipes with exactly the expected tags. Extra tags are unsupported dietary claims. Missed tags are qualifying labels left out."
             ),
             columns: judged::TAG_COLUMNS,
             batched: false,

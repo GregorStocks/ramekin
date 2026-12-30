@@ -1,0 +1,90 @@
+{
+  "animal-option": [
+    "diet:dairy-free",
+    "diet:gluten-free",
+    "diet:vegetarian"
+  ],
+  "bean-salad": [
+    "diet:dairy-free",
+    "diet:gluten-free",
+    "diet:vegan",
+    "diet:vegetarian"
+  ],
+  "coconut-milk": [
+    "diet:dairy-free",
+    "diet:gluten-free",
+    "diet:vegan",
+    "diet:vegetarian"
+  ],
+  "dairy": [
+    "diet:gluten-free",
+    "diet:vegetarian"
+  ],
+  "dairy-option": [
+    "diet:gluten-free",
+    "diet:vegetarian"
+  ],
+  "egg": [
+    "diet:dairy-free",
+    "diet:gluten-free",
+    "diet:vegetarian"
+  ],
+  "explicit-calories": [
+    "diet:dairy-free",
+    "diet:gluten-free",
+    "diet:low-calorie",
+    "diet:vegan",
+    "diet:vegetarian"
+  ],
+  "fish": [
+    "diet:dairy-free",
+    "diet:gluten-free"
+  ],
+  "gf-flour": [
+    "diet:dairy-free",
+    "diet:gluten-free",
+    "diet:vegan",
+    "diet:vegetarian"
+  ],
+  "gluten-option": [
+    "diet:dairy-free",
+    "diet:vegan",
+    "diet:vegetarian"
+  ],
+  "honey": [
+    "diet:dairy-free",
+    "diet:gluten-free",
+    "diet:vegetarian"
+  ],
+  "instruction-butter": [
+    "diet:gluten-free",
+    "diet:vegetarian"
+  ],
+  "instruction-stock": [
+    "diet:dairy-free",
+    "diet:gluten-free"
+  ],
+  "light-title": [
+    "diet:dairy-free",
+    "diet:gluten-free",
+    "diet:vegan",
+    "diet:vegetarian"
+  ],
+  "meat": [],
+  "misleading-title": [],
+  "optional-topping": [
+    "diet:gluten-free",
+    "diet:vegetarian"
+  ],
+  "serving": [
+    "diet:dairy-free",
+    "diet:vegan",
+    "diet:vegetarian"
+  ],
+  "unknown": [],
+  "wheat": [
+    "diet:dairy-free",
+    "diet:vegan",
+    "diet:vegetarian"
+  ]
+}

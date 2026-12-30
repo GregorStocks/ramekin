@@ -23,7 +23,8 @@
       "title": "Garlic Bread",
       "description": "Crusty baguette with garlic butter.",
       "tags": [
-        "course/side"
+        "course/side",
+        "diet:vegetarian"
       ],
       "ingredients": [
         {
@@ -206,7 +207,9 @@
       "description": "Classic custard.",
       "tags": [
         "Crème",
-        "course/dessert"
+        "course/dessert",
+        "diet:vegetarian",
+        "diet:gluten-free"
       ],
       "ingredients": [
         {
@@ -259,7 +262,9 @@
       "title": "Green Beans Amandine",
       "description": "Green beans with almonds.",
       "tags": [
-        "Dinner"
+        "Dinner",
+        "diet:vegetarian",
+        "diet:gluten-free"
       ],
       "ingredients": [
         {
@@ -409,7 +414,9 @@
       "id": "hot-cocoa",
       "title": "Hot Cocoa",
       "description": null,
-      "tags": [],
+      "tags": [
+        "diet:gluten-free"
+      ],
       "ingredients": [
         {
           "item": "chocolate",
@@ -643,6 +650,13 @@
       "name": "multiple tags AND to nothing when no recipe has both",
       "query": "tag:dinner tag:course/side",
       "expected_ids": []
+    },
+    {
+      "name": "both namespaced dietary tags and the per-serving calorie limit must match",
+      "query": "tag:diet:vegetarian tag:diet:gluten-free calories:..200",
+      "expected_ids": [
+        "green-beans-amandine"
+      ]
     },
     {
       "name": "text and tag filter combine",

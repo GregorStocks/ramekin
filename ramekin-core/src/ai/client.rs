@@ -801,6 +801,7 @@ mod tests {
         let config = AiConfig {
             api_key: "test-key".to_string(),
             model: "test/model".to_string(),
+            tag_model: "test/tag-model".to_string(),
             image_model: "test/image-model".to_string(),
             image_quality: None,
             ingredient_model: "test-ingredient-model".to_string(),
