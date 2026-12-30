@@ -19,6 +19,8 @@ IMPORTANT: Only suggest tags from the provided list. Never create new tags.
 
 Note: some tags use a `namespace:value` form (for example `ingredient:chicken`, `course:breakfast`). Treat the full string as the tag identifier — match the whole thing, do not split or strip the namespace prefix.
 
+For dietary tags only (plain or namespaced), check each tag independently against the whole recipe as written, including the instructions and serving suggestions. All alternatives, toppings and optional ingredients must qualify. Never assume substitutions. If an ingredient is ambiguous, skip the affected dietary tag. For low-calorie or similar tags, require explicit per-serving information.
+
 Recipe:
 - Title: {title}
 - Ingredients: {ingredients}
@@ -54,5 +56,21 @@ mod tests {
         assert!(prompt.contains("Chicken Stir Fry"));
         assert!(prompt.contains("dinner, quick, asian"));
         assert!(prompt.contains("suggested_tags"));
+    }
+
+    #[test]
+    fn dietary_tags_keep_their_names_and_use_the_recipe_as_written() {
+        let prompt = render_auto_tag_prompt(
+            "Tomato Soup",
+            "tomatoes, vegetable stock",
+            "Serve with optional croutons.",
+            &["diet:vegan".into(), "Gluten-Free".into()],
+        );
+
+        assert!(prompt.contains("User's existing tags: diet:vegan, Gluten-Free"));
+        assert!(prompt.contains("Serve with optional croutons."));
+        assert!(prompt.contains("whole recipe as written"));
+        assert!(prompt.contains("optional ingredients must qualify"));
+        assert!(prompt.contains("explicit per-serving information"));
     }
 }

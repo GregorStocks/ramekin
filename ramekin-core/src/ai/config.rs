@@ -6,18 +6,15 @@ use thiserror::Error;
 /// Default OpenRouter base URL.
 pub const DEFAULT_BASE_URL: &str = "https://openrouter.ai/api/v1";
 
-/// Default model for tags, titles and descriptions, chosen with `make ai-eval`
-/// (data/ai-evals/): judged good as often as any model on titles and
-/// descriptions, and well ahead of gemini-2.5-flash on tags.
+/// Shared by tags, titles and descriptions. See the two tag suites and
+/// the maintainer's title and description judgments in data/ai-evals/.
 pub const DEFAULT_MODEL: &str = "google/gemini-3.8-flash";
-/// Default model for ingredient names and weights, chosen with `make ai-eval`
-/// (data/ai-evals/): the most accurate on all three ingredient suites once its
-/// fenced JSON is accepted, at about $0.002 per item.
-pub const DEFAULT_INGREDIENT_MODEL: &str = "anthropic/claude-opus-5.5";
-/// Default model for recipe extraction from pasted text and photos
-/// (`for_extraction`), chosen with `make ai-eval` (data/ai-evals/): exact on
-/// both suites, the fastest of the exact models (10-15 s a recipe), at about
-/// $0.02 a recipe.
+/// In data/ai-evals/, Sonnet 5.6 and Opus 5.5 both matched 89 of 100 foods.
+/// Within 20% of USDA, Sonnet got 98 of 120 weights and 79 of 80 calorie
+/// estimates (Opus 99 and 76) at $0.30 vs $0.75 for the three suites.
+pub const DEFAULT_INGREDIENT_MODEL: &str = "anthropic/claude-sonnet-5.6";
+/// Sonnet 5.5 kept every ingredient line in the text and photo suites.
+/// Sonnet 5.6 cost more in both and invented a total time on a text import.
 pub const DEFAULT_EXTRACTION_MODEL: &str = "anthropic/claude-sonnet-5.5";
 /// Default model for recipe photos, chosen with `make ai-eval SUITE=recipe-photos`
 /// over the leaderboard leaders: judged best most often, with no refusals or
@@ -100,7 +97,7 @@ impl AiConfig {
     /// - `RAMEKIN_AI_MODEL`: Model name (default: DEFAULT_MODEL)
     /// - `RAMEKIN_AI_IMAGE_MODEL`: Image model name (default: DEFAULT_IMAGE_MODEL)
     /// - `RAMEKIN_AI_IMAGE_QUALITY`: Image quality, auto/low/medium/high (default: the model's own)
-    /// - `RAMEKIN_AI_INGREDIENT_MODEL`: Ingredient names and weights model (default: "anthropic/claude-opus-5.5")
+    /// - `RAMEKIN_AI_INGREDIENT_MODEL`: Ingredient names and weights model (default: DEFAULT_INGREDIENT_MODEL)
     /// - `RAMEKIN_AI_EXTRACTION_MODEL`: Text and photo extraction model (default: DEFAULT_EXTRACTION_MODEL)
     /// - `RAMEKIN_AI_EDIT_MODEL`: Edit with AI model (default: DEFAULT_EDIT_MODEL)
     /// - `RAMEKIN_AI_BASE_URL`: API base URL (default: "https://openrouter.ai/api/v1")
