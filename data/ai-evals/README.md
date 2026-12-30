@@ -54,6 +54,10 @@ everything answered is cached.
 
 ## Checking dietary tags
 
+Auto-tag uses Sonnet 5.6 by default. Set `RAMEKIN_AI_TAG_MODEL` to change
+it independently of titles and descriptions (`RAMEKIN_AI_MODEL`) and
+ingredient lookups (`RAMEKIN_AI_INGREDIENT_MODEL`).
+
 Run both [tags](tags.md) and [diet-tags](diet-tags.md) when changing
 Auto-tag. The full recipes use plain tag names and have only one positive
 vegan example. Some older judgments allow substitutions or ignore serving

@@ -904,7 +904,7 @@ pub async fn eval(root: &Path, suite: &str, models: &[String]) -> Result<SuiteRu
                 .collect();
             let ids: Vec<String> = golden.iter().map(|c| c.id.clone()).collect();
             for model in models {
-                let client = client_for(model, AiConfig::clone)?;
+                let client = client_for(model, AiConfig::for_tags)?;
                 let mut spend = Spend::default();
                 let (answers, invalid) = ask_all(suite, model, &golden, &mut spend, async |i| {
                     let case = &golden[i];

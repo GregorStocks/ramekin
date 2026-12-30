@@ -226,7 +226,7 @@ impl NormalizeOp {
                 client(AiConfig::clone),
             ))),
             NormalizeOp::AutoTag => Some(Box::new(AutoTagStep::new(
-                client(AiConfig::clone),
+                client(AiConfig::for_tags),
                 user_tags.to_vec(),
             ))),
             // A tool loop, on the Edit with AI model.

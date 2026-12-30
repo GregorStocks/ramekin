@@ -6,9 +6,12 @@ use thiserror::Error;
 /// Default OpenRouter base URL.
 pub const DEFAULT_BASE_URL: &str = "https://openrouter.ai/api/v1";
 
-/// Shared by tags, titles and descriptions. See the two tag suites and
-/// the maintainer's title and description judgments in data/ai-evals/.
+/// Default for titles and descriptions, chosen from the maintainer's
+/// judgments in data/ai-evals/.
 pub const DEFAULT_MODEL: &str = "google/gemini-3.8-flash";
+/// Sonnet 5.6 suggested 14 extra tags on the full recipes versus Gemini's
+/// 26, missing one more expected tag. Both matched all 20 dietary cases.
+pub const DEFAULT_TAG_MODEL: &str = "anthropic/claude-sonnet-5.6";
 /// In data/ai-evals/, Sonnet 5.6 and Opus 5.5 both matched 89 of 100 foods.
 /// Within 20% of USDA, Sonnet got 98 of 120 weights and 79 of 80 calorie
 /// estimates (Opus 99 and 76) at $0.30 vs $0.75 for the three suites.
@@ -64,8 +67,10 @@ pub enum ConfigError {
 pub struct AiConfig {
     /// API key for OpenRouter.
     pub api_key: String,
-    /// Model name for tags, titles and descriptions.
+    /// Active model, initially the one for titles and descriptions.
     pub model: String,
+    /// Model name for Auto-tag (`for_tags`).
+    pub tag_model: String,
     /// Model name for image generation.
     pub image_model: String,
     /// Image quality to ask for (`auto`, `low`, `medium`, `high`), or the
@@ -94,7 +99,8 @@ impl AiConfig {
     /// - `OPENROUTER_API_KEY`: API key for OpenRouter
     ///
     /// Optional:
-    /// - `RAMEKIN_AI_MODEL`: Model name (default: DEFAULT_MODEL)
+    /// - `RAMEKIN_AI_MODEL`: Title and description model (default: DEFAULT_MODEL)
+    /// - `RAMEKIN_AI_TAG_MODEL`: Auto-tag model (default: DEFAULT_TAG_MODEL)
     /// - `RAMEKIN_AI_IMAGE_MODEL`: Image model name (default: DEFAULT_IMAGE_MODEL)
     /// - `RAMEKIN_AI_IMAGE_QUALITY`: Image quality, auto/low/medium/high (default: the model's own)
     /// - `RAMEKIN_AI_INGREDIENT_MODEL`: Ingredient names and weights model (default: DEFAULT_INGREDIENT_MODEL)
@@ -108,6 +114,8 @@ impl AiConfig {
         let api_key = validate_api_key(env::var("OPENROUTER_API_KEY"))?;
 
         let model = env::var("RAMEKIN_AI_MODEL").unwrap_or_else(|_| DEFAULT_MODEL.to_string());
+        let tag_model =
+            env::var("RAMEKIN_AI_TAG_MODEL").unwrap_or_else(|_| DEFAULT_TAG_MODEL.to_string());
         let image_model =
             env::var("RAMEKIN_AI_IMAGE_MODEL").unwrap_or_else(|_| DEFAULT_IMAGE_MODEL.to_string());
         let image_quality = env::var("RAMEKIN_AI_IMAGE_QUALITY")
@@ -140,6 +148,7 @@ impl AiConfig {
         Ok(Self {
             api_key,
             model,
+            tag_model,
             image_model,
             image_quality,
             ingredient_model,
@@ -150,6 +159,14 @@ impl AiConfig {
             rate_limit_ms,
             request_timeout_secs,
         })
+    }
+
+    /// Use the Auto-tag model with the usual short-request timeout.
+    pub fn for_tags(&self) -> Self {
+        Self {
+            model: self.tag_model.clone(),
+            ..self.clone()
+        }
     }
 
     /// This configuration for ingredient names and weights: their model, and
@@ -266,6 +283,7 @@ mod tests {
         AiConfig {
             api_key: "test-key".to_string(),
             model: DEFAULT_MODEL.to_string(),
+            tag_model: DEFAULT_TAG_MODEL.to_string(),
             image_model: DEFAULT_IMAGE_MODEL.to_string(),
             image_quality: None,
             ingredient_model: DEFAULT_INGREDIENT_MODEL.to_string(),
@@ -276,6 +294,19 @@ mod tests {
             rate_limit_ms: 0,
             request_timeout_secs: 1,
         }
+    }
+
+    #[test]
+    fn auto_tag_uses_its_own_model_independently_of_other_operations() {
+        let config = AiConfig {
+            tag_model: "test/tagger".into(),
+            ..config_with_base_url(DEFAULT_BASE_URL)
+        };
+        let tags = config.for_tags();
+        assert_eq!(tags.model, "test/tagger");
+        assert_eq!(tags.request_timeout_secs, config.request_timeout_secs);
+        assert_eq!(config.model, DEFAULT_MODEL);
+        assert_eq!(config.for_ingredients().model, DEFAULT_INGREDIENT_MODEL);
     }
 
     #[test]
