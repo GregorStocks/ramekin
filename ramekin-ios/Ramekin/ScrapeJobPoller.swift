@@ -2,18 +2,12 @@ import Foundation
 
 /// How a followed scrape job ended.
 enum ScrapeJobPollResult {
-    /// The job saved its recipe (`recipeReady`); asked for with
-    /// `untilRecipeReady`. Normalize ops may still be updating it, or one may
-    /// have failed after the save.
-    case recipeReady(ScrapeJobResponse)
     case completed(ScrapeJobResponse)
     case failed(ScrapeJobResponse)
 }
 
-/// Follows a scrape job until it stops. The server decides when a job has
-/// stopped and when its recipe can be opened (`isTerminal`, `recipeReady`);
-/// this never re-derives either from the status. Text import and proposal
-/// jobs both poll through it.
+/// Follows imports and proposals until the server says the job has stopped.
+/// A recipe can be ready to open while its steps are still running.
 struct ScrapeJobPoller {
     var getScrape: (UUID) async throws -> ScrapeJobResponse
     var intervalNanoseconds: UInt64
@@ -21,15 +15,13 @@ struct ScrapeJobPoller {
     /// before giving up.
     var maxConsecutiveErrors = 3
 
-    /// Polls `jobId` until it stops (or, with `untilRecipeReady`, until its
-    /// recipe is saved), passing each poll to `onUpdate`. There's no
-    /// deadline: the server fails a step that runs past its own. Throws
+    /// Passes every poll to `onUpdate`, including the terminal one. The
+    /// server fails a step that runs past its deadline. Throws
     /// `CancellationError` when the task is cancelled, or the last error once
     /// `maxConsecutiveErrors` polls in a row fail.
     @MainActor
     func poll(
         _ jobId: UUID,
-        untilRecipeReady: Bool = false,
         onUpdate: (ScrapeJobResponse) -> Void = { _ in }
     ) async throws -> ScrapeJobPollResult {
         var consecutiveErrors = 0
@@ -49,10 +41,8 @@ struct ScrapeJobPoller {
                 try await Task.sleep(nanoseconds: intervalNanoseconds)
                 continue
             }
+            try Task.checkCancellation()
             onUpdate(job)
-            if untilRecipeReady, job.recipeReady {
-                return .recipeReady(job)
-            }
             if job.isTerminal {
                 return job.status == .completed ? .completed(job) : .failed(job)
             }

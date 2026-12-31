@@ -14,7 +14,7 @@ final class RecipePhotoImportTests: XCTestCase {
         }
         api.getScrape = { id in
             XCTAssertEqual(id, job)
-            return makeRecipeFormJob(id: id, recipeId: recipe, status: "normalizing")
+            return makeRecipeFormJob(id: id, recipeId: recipe, status: "completed")
         }
         let model = RecipeFormViewModel(mode: .create, api: api)
         model.recipeURL = "not a link"
@@ -28,21 +28,29 @@ final class RecipePhotoImportTests: XCTestCase {
         XCTAssertFalse(resumed.hasUnsavedChanges)
     }
 
-    func testPhotoImportUsesUploadedPagesAndFollowsTheJob() async {
+    func testPhotoImportOpensOnSaveAndTracksMatchingUntilCompletion() async {
         let photos = [UUID(), UUID()]
         let jobId = UUID()
         let recipeId = UUID()
+        let matching = StepState(hasOutput: false, name: "resolve_ingredient_names", status: .running)
+        let matched = StepState(hasOutput: true, name: matching.name, status: .completed, summary: "1 new ingredient name resolved")
+        var polls = 0
+        var saves = 0
         var api = RecipeFormViewAPIClient.live
         api.importFromText = { _ in XCTFail("Expected photo import"); return jobId }
         api.getScrape = { id in
             XCTAssertEqual(id, jobId)
-            return makeRecipeFormJob(id: id, recipeId: recipeId, status: "normalizing")
+            polls += 1
+            var job = makeRecipeFormJob(id: id, recipeId: recipeId, status: polls == 1 ? "normalizing" : "completed")
+            job.steps = [polls == 1 ? matching : matched]
+            return job
         }
         api.importFromPhotos = { ids in
             XCTAssertEqual(ids, photos, "Cookbook pages must keep their reading order")
             return jobId
         }
         let model = RecipeFormViewModel(mode: .create, api: api)
+        model.pollIntervalNanoseconds = 0
         model.formData.photoIds = photos
         XCTAssertTrue(model.canImport)
         XCTAssertTrue(model.hasUnsavedChanges)
@@ -51,12 +59,52 @@ final class RecipePhotoImportTests: XCTestCase {
         XCTAssertFalse(model.canImport)
         model.isUploadingPhoto = false
 
-        let saved = await model.importRecipe()
+        let saved = await model.importRecipe {
+            saves += 1
+            XCTAssertEqual(polls, 1)
+            XCTAssertEqual(model.importedRecipeId, recipeId)
+            XCTAssertEqual(model.importSteps, [matching])
+            XCTAssertFalse(model.canImport)
+        }
 
         XCTAssertTrue(saved)
+        XCTAssertEqual(saves, 1)
+        XCTAssertEqual(polls, 2)
+        XCTAssertEqual(model.importSteps, [matched])
+        XCTAssertFalse(model.isImporting)
         XCTAssertEqual(model.importedRecipeId, recipeId)
         XCTAssertFalse(model.hasUnsavedChanges)
         XCTAssertFalse(model.canImport)
+    }
+
+    func testLostProgressAfterSaveKeepsTheRecipeAndExtractionWarnings() async {
+        let jobId = UUID()
+        let recipeId = UUID()
+        let extraction = StepState(hasOutput: true, name: "extract_recipe", status: .completed, summary: "Check quantities")
+        var polls = 0
+        var api = RecipeFormViewAPIClient.live
+        api.importFromPhotos = { _ in jobId }
+        api.getScrape = { id in
+            polls += 1
+            guard polls == 1 else { throw URLError(.networkConnectionLost) }
+            var job = makeRecipeFormJob(id: id, recipeId: recipeId, status: "normalizing")
+            job.steps = [extraction, StepState(hasOutput: false, name: "resolve_ingredient_names", status: .running)]
+            return job
+        }
+        let model = RecipeFormViewModel(mode: .create, api: api)
+        model.pollIntervalNanoseconds = 0
+        model.formData.photoIds = [UUID()]
+
+        let saved = await model.importRecipe()
+
+        XCTAssertTrue(saved)
+        XCTAssertEqual(polls, 4)
+        XCTAssertEqual(model.importedRecipeId, recipeId)
+        XCTAssertEqual(model.importSteps.first, extraction)
+        XCTAssertFalse(model.isImporting)
+        XCTAssertFalse(model.lostTrackOfImport)
+        XCTAssertFalse(model.canImport)
+        XCTAssertNotNil(model.error)
     }
 
     func testFailedPhotoImportRetainsPagesForRetry() async {

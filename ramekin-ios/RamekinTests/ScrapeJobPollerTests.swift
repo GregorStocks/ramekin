@@ -27,14 +27,20 @@ final class ScrapeJobPollerTests: XCTestCase {
         XCTAssertEqual(failed.error, "boom")
     }
 
-    func testUntilRecipeReadyStopsOnceTheServerSaysSo() async throws {
-        var responses = [job(.parsing), job(.normalizing, recipeReady: true)]
-        let poller = ScrapeJobPoller(getScrape: { _ in responses.removeFirst() }, intervalNanoseconds: 0)
-
-        let result = try await poller.poll(UUID(), untilRecipeReady: true)
-
-        guard case .recipeReady = result else { return XCTFail("expected recipeReady, got \(result)") }
-        XCTAssertTrue(responses.isEmpty)
+    func testDismissalDuringAPollDiscardsTheLateResponse() async {
+        let poller = ScrapeJobPoller(getScrape: { _ in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return self.job(.completed, recipeReady: true)
+        }, intervalNanoseconds: 0)
+        let task = Task {
+            try await poller.poll(UUID()) { _ in XCTFail("The sheet has closed") }
+        }
+        do {
+            _ = try await task.value
+            XCTFail("Expected cancellation")
+        } catch {
+            XCTAssertTrue(error is CancellationError)
+        }
     }
 
     func testRetriesTransientErrorsThenGivesUp() async {

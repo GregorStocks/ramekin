@@ -60,46 +60,19 @@ describe("pollScrapeJob", () => {
     expect(updates).toEqual(["pending", "scraping", "completed"]);
   });
 
-  it("keeps polling through normalizing by default", async () => {
-    const api = scrapeApi([
-      scrapeJob("normalizing", { recipeId: "recipe-id" }),
-      scrapeJob("completed", { recipeId: "recipe-id" }),
-    ]);
+  it("delivers the saved recipe and keeps following its steps until the job stops", async () => {
+    const saved = scrapeJob("normalizing", { recipeId: "recipe-id" });
+    const finished = scrapeJob("completed", { recipeId: "recipe-id" });
+    const api = scrapeApi([saved, finished]);
+    const updates: ScrapeJobResponse[] = [];
 
     const result = await pollScrapeJob(api, "job-id", {
       sleep: async () => {},
+      onUpdate: (job) => updates.push(job),
     });
 
-    expect(result.status).toBe("completed");
-  });
-
-  it("returns recipe_ready once normalizing when asked", async () => {
-    const api = scrapeApi([
-      scrapeJob("parsing"),
-      scrapeJob("normalizing", { recipeId: "recipe-id" }),
-    ]);
-
-    const result = await pollScrapeJob(api, "job-id", {
-      sleep: async () => {},
-      untilRecipeReady: true,
-    });
-
-    expect(result.status).toBe("recipe_ready");
-    expect(result.job?.recipeId).toBe("recipe-id");
-  });
-
-  it("follows the server's recipeReady flag rather than the status", async () => {
-    const api = scrapeApi([
-      scrapeJob("normalizing", { recipeId: "recipe-id", recipeReady: false }),
-      scrapeJob("completed", { recipeId: "recipe-id" }),
-    ]);
-
-    const result = await pollScrapeJob(api, "job-id", {
-      sleep: async () => {},
-      untilRecipeReady: true,
-    });
-
-    expect(result.status).toBe("completed");
+    expect(updates).toEqual([saved, finished]);
+    expect(result).toEqual({ status: "completed", job: finished });
   });
 
   it("returns failed with the job error", async () => {

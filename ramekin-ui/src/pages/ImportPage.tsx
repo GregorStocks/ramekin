@@ -69,8 +69,7 @@ function createJobPoller(scrapeApi: ScrapeApi, signal: AbortSignal) {
         return { status: "completed" };
       case "failed":
         return { status: "failed", error: result.error };
-      // Neither comes back without untilRecipeReady or a deadline.
-      case "recipe_ready":
+      // No deadline is set for bulk imports.
       case "timeout":
         return { status: "failed", error: "Unexpected poll result" };
     }

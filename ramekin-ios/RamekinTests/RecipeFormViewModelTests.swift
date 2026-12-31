@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 final class RecipeFormViewModelTests: XCTestCase {
-    func testTextImportFollowsTheJobUntilTheRecipeIsSaved() async {
+    func testTextImportFollowsTheJobUntilCompletion() async {
         let jobId = UUID()
         let recipeId = UUID()
         var polls = 0
@@ -20,7 +20,7 @@ final class RecipeFormViewModelTests: XCTestCase {
                 polls += 1
                 return polls == 1
                     ? makeRecipeFormJob(id: jobId, recipeId: nil, status: "parsing")
-                    : makeRecipeFormJob(id: jobId, recipeId: recipeId, status: "normalizing")
+                    : makeRecipeFormJob(id: jobId, recipeId: recipeId, status: "completed")
             }
         ))
         model.pollIntervalNanoseconds = 0
@@ -55,7 +55,7 @@ final class RecipeFormViewModelTests: XCTestCase {
                 XCTAssertEqual(id, jobId)
                 polls += 1
                 if pollsFail { throw TestError.unexpectedCall }
-                return makeRecipeFormJob(id: jobId, recipeId: recipeId, status: "normalizing")
+                return makeRecipeFormJob(id: jobId, recipeId: recipeId, status: "completed")
             }
         ))
         model.pollIntervalNanoseconds = 0
@@ -167,15 +167,26 @@ final class RecipeFormViewModelTests: XCTestCase {
 
     func testNormalizeFailureAfterSavingStillSaves() async {
         let jobId = UUID()
+        let recipeId = UUID()
+        var failed = makeRecipeFormJob(id: jobId, recipeId: recipeId, status: "failed", error: "auto_tag failed")
+        failed.steps = [StepState(error: failed.error, hasOutput: false, name: "auto_tag", status: .failed)]
+        var polls = 0
         let model = RecipeFormViewModel(mode: .create, api: createClient(
             importFromText: { _ in jobId },
-            getScrape: { _ in makeRecipeFormJob(id: jobId, recipeId: UUID(), status: "failed", error: "auto_tag failed") }
+            getScrape: { _ in
+                polls += 1
+                return polls == 1 ? makeRecipeFormJob(id: jobId, recipeId: recipeId, status: "normalizing") : failed
+            }
         ))
+        model.pollIntervalNanoseconds = 0
         model.recipeText = "Pasted recipe"
 
         let saved = await model.importRecipe()
 
         XCTAssertTrue(saved)
+        XCTAssertEqual(model.importedRecipeId, recipeId)
+        XCTAssertEqual(model.importSteps, failed.steps)
+        XCTAssertFalse(model.canImport)
         XCTAssertNil(model.error)
     }
 

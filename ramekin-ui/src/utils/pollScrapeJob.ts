@@ -9,7 +9,6 @@ export const SCRAPE_JOB_POLL_TIMEOUT_MS = 120_000;
 
 export type PollScrapeJobResult =
   | { status: "completed"; job: ScrapeJobResponse }
-  | { status: "recipe_ready"; job: ScrapeJobResponse }
   | { status: "failed"; job: ScrapeJobResponse; error: string }
   | { status: "timeout"; job: ScrapeJobResponse | null };
 
@@ -27,8 +26,6 @@ interface PollScrapeJobOptions {
   onUpdate?: (job: ScrapeJobResponse) => void;
   onPollError?: (err: unknown) => void | Promise<void>;
   beforePoll?: () => Promise<void>;
-  /** Stop as soon as the recipe is saved instead of waiting for normalize ops. */
-  untilRecipeReady?: boolean;
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -60,8 +57,8 @@ export async function pollScrapeJob(
       lastJob = job;
       opts.onUpdate?.(job);
 
-      // The server decides when a job has stopped and when its recipe can
-      // be opened (`isTerminal`, `recipeReady`); neither is re-derived here.
+      // onUpdate can offer the recipe as soon as recipeReady is true.
+      // Its steps can still change until the server reports isTerminal.
       if (job.isTerminal) {
         if (job.status === ScrapeJobStatus.Completed) {
           return { status: "completed", job };
@@ -71,9 +68,6 @@ export async function pollScrapeJob(
           job,
           error: job.error ?? "Scrape job failed",
         };
-      }
-      if (opts.untilRecipeReady && job.recipeReady) {
-        return { status: "recipe_ready", job };
       }
     } catch (err) {
       if (err instanceof PollScrapeJobAbortedError) throw err;
