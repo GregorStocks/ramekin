@@ -69,6 +69,56 @@ def test_scrape_status_page_renders_steps(
     expect(page.get_by_role("button", name="View Recipe →")).to_be_visible()
 
 
+def test_saved_recipe_keeps_tracking_ingredient_matching(
+    logged_in_page: Page, ui_url: str
+):
+    page = logged_in_page
+    job_id = str(uuid.uuid4())
+    matching = {
+        "name": "resolve_ingredient_names",
+        "status": "running",
+        "has_output": False,
+    }
+    job = {
+        "id": job_id,
+        "created_at": "2026-07-06T12:00:00Z",
+        "status": "normalizing",
+        "recipe_ready": True,
+        "recipe_id": str(uuid.uuid4()),
+        "is_terminal": False,
+        "can_retry": False,
+        "retry_count": 0,
+        "steps": [matching],
+    }
+    offline = False
+
+    def poll(route):
+        if offline:
+            route.fulfill(status=503, json={"error": "Progress unavailable"})
+        else:
+            route.fulfill(json=job)
+
+    page.route(f"**/api/scrape/{job_id}", poll)
+    page.goto(f"{ui_url}/scrape/{job_id}")
+    view_recipe = page.get_by_role("button", name="View Recipe →")
+    expect(view_recipe).to_be_enabled()
+    expect(page.locator(".step-running")).to_contain_text(matching["name"])
+
+    offline = True
+    expect(page.locator(".scrape-poll-error")).to_be_visible()
+    expect(page.locator(".step-running")).to_have_count(0)
+    expect(view_recipe).to_be_enabled()
+
+    matching.update(
+        status="completed", has_output=True, summary="1 new ingredient name resolved"
+    )
+    job.update(status="completed", is_terminal=True)
+    offline = False
+    expect(page.locator(".step-completed")).to_contain_text(matching["summary"])
+    expect(page.locator(".scrape-poll-error")).to_have_count(0)
+    expect(view_recipe).to_be_enabled()
+
+
 def test_recipe_opens_while_normalize_ops_run(page: Page, ui_url: str, api_url: str):
     """The status page offers the recipe as soon as it is saved; the recipe
     page says normalize ops are running and refreshes when they land."""

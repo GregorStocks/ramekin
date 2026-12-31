@@ -189,7 +189,7 @@ final class ProposalJobViewModel: ObservableObject {
             // cancels the task.
             let poller = ScrapeJobPoller(getScrape: api.getScrape, intervalNanoseconds: pollIntervalNanoseconds)
             switch try await poller.poll(jobId, onUpdate: { phase = .running(jobId: jobId, steps: $0.steps) }) {
-            case .completed, .recipeReady:
+            case .completed:
                 let proposal = try await api.getProposal(recipeId, jobId)
                 phase = .review(jobId: jobId, proposal: proposal, isAccepting: false, error: nil)
             case .failed(let job):

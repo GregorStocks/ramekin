@@ -144,12 +144,20 @@ extension RecipeFormViewModel {
         return !recipeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !formData.photoIds.isEmpty
     }
 
-    /// Imports text or photos as a job and follows it until the recipe is
-    /// saved; returns whether it was. Normalize ops may still update the
-    /// recipe afterwards, and one failing leaves it saved. The input is kept
-    /// when the import fails. After losing track of a job, this follows that
-    /// job again rather than starting another.
-    func importRecipe() async -> Bool {
+    private func startImport() async throws -> UUID {
+        if !recipeURL.isEmpty {
+            return try await api.importLink(recipeURL.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        if formData.photoIds.isEmpty {
+            return try await api.importFromText(recipeText)
+        }
+        return try await api.importFromPhotos(formData.photoIds)
+    }
+
+    /// Make the recipe available on the first save. Keep following the same
+    /// job while the sheet is open so steps like ingredient matching finish
+    /// updating. A later failure leaves the saved recipe available.
+    func importRecipe(onSaved: (() -> Void)? = nil) async -> Bool {
         guard canImport else { return false }
         error = nil
         importSteps = []
@@ -160,43 +168,34 @@ extension RecipeFormViewModel {
             if let existing = importJobId, lostTrackOfImport {
                 jobId = existing
             } else {
-                if !recipeURL.isEmpty {
-                    jobId = try await api.importLink(recipeURL.trimmingCharacters(in: .whitespacesAndNewlines))
-                } else if formData.photoIds.isEmpty {
-                    jobId = try await api.importFromText(recipeText)
-                } else {
-                    jobId = try await api.importFromPhotos(formData.photoIds)
-                }
+                jobId = try await startImport()
                 importJobId = jobId
             }
             lostTrackOfImport = false
-            // AI can be slow, so there's no client deadline: the server
-            // stops a hung step at its deadline and fails the job, which ends
-            // this like any other failure (the input is kept, and Import
-            // starts over). Closing the form cancels the task, and the job
-            // carries on.
             let poller = ScrapeJobPoller(getScrape: api.getScrape, intervalNanoseconds: pollIntervalNanoseconds)
-            let result = try await poller.poll(jobId, untilRecipeReady: true) { job in
+            let result = try await poller.poll(jobId) { job in
                 importSteps = job.steps
-            }
-            switch result {
-            case .recipeReady(let job), .completed(let job):
-                guard let recipeId = job.recipeId else {
-                    // An import always saves a recipe before it completes.
-                    importJobId = nil
-                    error = "The import finished without a recipe. Your input is unchanged; try again."
-                    return false
+                if importedRecipeId == nil, job.recipeReady, let recipeId = job.recipeId {
+                    importedRecipeId = recipeId
+                    onSaved?()
                 }
-                importedRecipeId = recipeId
-                return true
-            case .failed(let job):
-                importJobId = nil
-                error = job.error ?? "The import failed. Your input is unchanged; try again."
-                return false
             }
-        } catch is CancellationError {
+            if importedRecipeId != nil { return true }
+            importJobId = nil
+            switch result {
+            case .completed:
+                error = "The import finished without a recipe. Your input is unchanged; try again."
+            case .failed(let job):
+                error = job.error ?? "The import failed. Your input is unchanged; try again."
+            }
             return false
+        } catch is CancellationError {
+            return importedRecipeId != nil
         } catch {
+            if importedRecipeId != nil {
+                self.error = "Recipe saved. Couldn’t refresh the remaining steps."
+                return true
+            }
             // Polling failed with the job still running, so
             // starting another would import the recipe twice: offer to check
             // on this one again, and keep the input until it's accounted for.

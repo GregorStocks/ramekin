@@ -320,8 +320,14 @@ export default function ScrapeStatusPage() {
                       const canExpand = () => step.hasOutput;
                       const entry = () => expanded[step.name];
                       const isOpen = () => !!entry();
+                      // A failed poll leaves the last snapshot on screen.
+                      // Only animate a running step while progress is live.
+                      const stale = () =>
+                        step.status === StepStatus.Running && !!v().pollError;
                       return (
-                        <li class={`step step-${step.status}`}>
+                        <li
+                          class={`step step-${stale() ? "unknown" : step.status}`}
+                        >
                           <button
                             type="button"
                             class="step-row"
@@ -332,7 +338,7 @@ export default function ScrapeStatusPage() {
                             aria-expanded={isOpen()}
                           >
                             <span class="step-icon" aria-hidden="true">
-                              {stepIcon(step.status)}
+                              {stale() ? "?" : stepIcon(step.status)}
                             </span>
                             <span class="step-name">{step.name}</span>
                             <Show when={step.durationMs != null}>

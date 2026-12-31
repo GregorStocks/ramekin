@@ -228,20 +228,18 @@ extension RecipeFormView {
     /// the recipe is saved the form stays open on the job's steps, so the
     /// extraction's warnings can be read, until the user opens the recipe or closes the sheet.
     @ViewBuilder private var importButton: some View {
-        if viewModel.isImporting {
-            ProgressView().accessibilityLabel("Importing recipe")
-        } else if let id = viewModel.importedRecipeId {
+        if let id = viewModel.importedRecipeId {
             Button("View Recipe") {
                 close()
                 onViewRecipe?(id)
             }
                 .fontWeight(.semibold)
+        } else if viewModel.isImporting {
+            ProgressView().accessibilityLabel("Importing recipe")
         } else {
             Button(viewModel.lostTrackOfImport ? "Check Again" : "Import") {
                 importTask = Task {
-                    if await viewModel.importRecipe() {
-                        onSaved?()
-                    }
+                    _ = await viewModel.importRecipe(onSaved: onSaved)
                 }
             }
             .disabled(!viewModel.canImport)
@@ -252,7 +250,7 @@ extension RecipeFormView {
     @ViewBuilder private var importProgressSection: some View {
         if viewModel.isImporting || viewModel.importedRecipeId != nil {
             Section(viewModel.importedRecipeId == nil ? "Progress" : "Recipe saved") {
-                if viewModel.importSteps.isEmpty {
+                if viewModel.importSteps.isEmpty && viewModel.importedRecipeId == nil {
                     Text("Starting…")
                 }
                 ForEach(viewModel.importSteps, id: \.name) { step in
@@ -261,7 +259,12 @@ extension RecipeFormView {
                         case .completed:
                             Image(systemName: "checkmark.circle.fill").foregroundColor(.green)
                         case .running:
-                            ProgressView()
+                            if viewModel.isImporting {
+                                ProgressView()
+                            } else {
+                                Image(systemName: "questionmark.circle")
+                                    .accessibilityLabel("Status unavailable")
+                            }
                         case .failed:
                             Image(systemName: "xmark.circle.fill").foregroundColor(.red)
                         case .pending:
@@ -270,7 +273,7 @@ extension RecipeFormView {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(NormalizeSelection.stepLabel(step.name, ops: []))
                             // Extraction's summary carries the model's warnings.
-                            if let summary = step.summary {
+                            if let summary = step.error ?? step.summary {
                                 Text(summary)
                                     .font(.caption)
                                     .foregroundColor(.secondary)
